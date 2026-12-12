@@ -372,35 +372,37 @@ fun OmniApp(isInPipMode: Boolean = false) {
                         }
                 )
             }
-            SnackbarHost(
-                hostState = snackbarState,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(
-                        start = 12.dp,
-                        end = 12.dp,
-                        bottom = if (showSheet && progress > 0.5f) 12.dp
-                            else if (showSheet) MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
-                            else if (showNavBar) NAV_BAR_HEIGHT + 12.dp else 12.dp
-                    )
-            ) { data ->
-                Snackbar(
-                    action = {
-                        data.visuals.actionLabel?.let { label ->
-                            TextButton(onClick = { data.performAction() }) { Text(label) }
+            if (!isInPipMode) {
+                SnackbarHost(
+                    hostState = snackbarState,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            start = 12.dp,
+                            end = 12.dp,
+                            bottom = if (showSheet && progress > 0.5f) 12.dp
+                                else if (showSheet) MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
+                                else if (showNavBar) NAV_BAR_HEIGHT + 12.dp else 12.dp
+                        )
+                ) { data ->
+                    Snackbar(
+                        action = {
+                            data.visuals.actionLabel?.let { label ->
+                                TextButton(onClick = { data.performAction() }) { Text(label) }
+                            }
+                        },
+                        dismissAction = {
+                            IconButton(onClick = { data.dismiss() }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss")
+                            }
+                        },
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = "Download completed")
+                            Spacer(Modifier.width(12.dp))
+                            Text(data.visuals.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                    },
-                    dismissAction = {
-                        IconButton(onClick = { data.dismiss() }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss")
-                        }
-                    },
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Download completed")
-                        Spacer(Modifier.width(12.dp))
-                        Text(data.visuals.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
