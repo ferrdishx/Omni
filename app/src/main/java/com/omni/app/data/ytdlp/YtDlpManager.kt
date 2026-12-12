@@ -27,21 +27,18 @@ object YtDlpManager {
         private set
 
     private fun YoutubeDLRequest.addSearchOptions() {
-        addOption("--no-warnings")
         addOption("--socket-timeout", "20")
         addOption("--no-cache-dir")
     }
 
-    private fun YoutubeDLRequest.addVideoBypassOptions() {
-        addOption("--no-warnings")
+    private fun YoutubeDLRequest.addDownloadOptions() {
         addOption("--socket-timeout", "30")
         addOption("--retries", "10")
         addOption("--no-cache-dir")
         addOption("--force-ipv4")
 
-        addOption("--extractor-args", "youtube:player_client=tv,ios,android_vr;player_skip=web,mweb,android")
-
-        addOption("--user-agent", "Mozilla/5.0 (Chromecast; GoogleTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0.0.0 Safari/537.36")
+        // Let the installed extractor select compatible YouTube clients.
+        addOption("--remote-components", "ejs:github")
     }
 
     suspend fun initialize(context: Context, onProgress: (Float) -> Unit = {}): Boolean =
@@ -157,7 +154,7 @@ object YtDlpManager {
             val request = YoutubeDLRequest(url)
             request.addOption("--no-playlist")
             request.addOption("--all-formats")
-            request.addVideoBypassOptions()
+            request.addDownloadOptions()
 
             val info: YtVideoInfo = runInterruptible { YoutubeDL.getInstance().getInfo(request) }
 
@@ -316,7 +313,7 @@ object YtDlpManager {
             request.addOption("--merge-output-format", container)
             request.addOption("--remux-video", container)
             request.addOption("--no-playlist")
-            request.addVideoBypassOptions()
+            request.addDownloadOptions()
 
             applyAdvancedOptions(request, item, isAudio = false)
 
@@ -349,7 +346,7 @@ object YtDlpManager {
             if (bitrate.isNotEmpty() && bitrate != "0") request.addOption("--audio-quality", "${bitrate}K")
 
             request.addOption("--no-playlist")
-            request.addVideoBypassOptions()
+            request.addDownloadOptions()
             if (item.embedThumbnail) {
                 request.addOption("--embed-thumbnail")
                 request.addOption("--convert-thumbnails", "jpg")
