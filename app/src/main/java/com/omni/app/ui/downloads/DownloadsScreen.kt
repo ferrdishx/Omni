@@ -292,7 +292,8 @@ private fun ActiveDownloadItem(
         DownloadStatus.FETCHING_INFO -> "Preparing download"
         DownloadStatus.DOWNLOADING -> "${item.progress.toInt()}%"
         DownloadStatus.CONVERTING -> "Processing file"
-        DownloadStatus.EMBEDDING -> "Adding to library"
+        DownloadStatus.EMBEDDING -> "Writing metadata"
+        DownloadStatus.SAVING -> "Adding to library"
         DownloadStatus.COMPLETED -> "Completed"
         DownloadStatus.FAILED -> "Failed"
         DownloadStatus.CANCELLED -> "Cancelled"
@@ -347,10 +348,14 @@ private fun ActiveDownloadItem(
                         .height(if (isCompact) 2.dp else 4.dp)
                         .clip(RoundedCornerShape(2.dp))
                 ) {
-                    LinearProgressIndicator(
-                        progress = { item.progress / 100f },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (item.status in setOf(DownloadStatus.FETCHING_INFO, DownloadStatus.CONVERTING, DownloadStatus.EMBEDDING, DownloadStatus.SAVING)) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxSize())
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { (item.progress / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
                     if (item.status == DownloadStatus.DOWNLOADING && !settings.reduceAnimations) {
                         ShimmerProgress(Modifier.fillMaxSize())
@@ -369,6 +374,9 @@ private fun ActiveDownloadItem(
                         }
                         Text(detail, style = MaterialTheme.typography.labelSmall)
                     }
+                }
+                if (item.fileSize.isNotBlank()) {
+                    Text(item.fileSize, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 item.errorMessage?.takeIf { item.status == DownloadStatus.FAILED && it.isNotBlank() }?.let { error ->
                     Text(
@@ -391,7 +399,7 @@ private fun ActiveDownloadItem(
                     }
                 }
             } else {
-                IconButton(onClick = onCancel, enabled = item.status != DownloadStatus.EMBEDDING) {
+                IconButton(onClick = onCancel, enabled = item.status != DownloadStatus.SAVING) {
                     Icon(Icons.Rounded.Close, contentDescription = "Cancel")
                 }
             }

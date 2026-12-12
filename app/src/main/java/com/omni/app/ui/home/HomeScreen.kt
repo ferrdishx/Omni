@@ -91,6 +91,8 @@ fun HomeScreen(
     val searchViewModel: SearchViewModel = viewModel()
     val searchResults by searchViewModel.searchResults.collectAsState()
     val isSearching by searchViewModel.isSearching.collectAsState()
+    val recentSearches by searchViewModel.history.collectAsState()
+    val searchError by searchViewModel.error.collectAsState()
 
     val isUrl = remember(urlText) {
         urlText.startsWith("http://") || urlText.startsWith("https://") ||
@@ -222,6 +224,34 @@ fun HomeScreen(
             )
 
             Spacer(Modifier.height(10.dp))
+
+            if (!isUrl && recentSearches.isNotEmpty() && searchResults.isEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Recent searches", style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = { searchViewModel.clearHistory() }) { Text("Clear") }
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(recentSearches.filter { urlText.isBlank() || it.contains(urlText, ignoreCase = true) }) { term ->
+                        SuggestionChip(
+                            onClick = { urlText = term; showOptions = false; searchViewModel.search(term); focusManager.clearFocus() },
+                            label = { Text(term, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+            searchError?.let { error ->
+                Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { searchViewModel.search(urlText) }) { Text("Retry") }
+                }
+            }
 
             AnimatedVisibility(visible = !isUrl && searchResults.isEmpty() && !isSearching, enter = slideInVertically { -it / 2 } + fadeIn(), exit  = slideOutVertically { -it / 2 } + fadeOut()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = dimensions.gridSpacing * 1.5f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

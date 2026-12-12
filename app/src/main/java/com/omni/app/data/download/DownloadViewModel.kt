@@ -22,6 +22,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = (app as OmniApp).downloadRepository
     private val preferences = UserPreferences(app)
     private var scanJob: Job? = null
+    private val inspectedMetadata = java.util.concurrent.ConcurrentHashMap<String, Pair<String, DownloadedMedia>>()
 
     val downloads: StateFlow<List<DownloadItem>> = repo.downloads
 
@@ -76,7 +77,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            repo.completedMedia.collect {
+            combine(repo.completedMedia, repo.libraryRevision) { media, revision -> media to revision }.collect {
                 refreshScannedFiles()
             }
         }
@@ -121,7 +122,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                     canReadVideo = canReadStorage
                 }
 
-                val dbByPath = repo.completedMedia.first().associateBy { it.filePath }
+                val dbByPath = repo.completedMedia.first().distinctBy { it.filePath }.associateBy { it.filePath }
                 val configuredDir = downloadDirectory(preferences.preferences.first().downloadPath)
                 val audioExtensions = setOf("mp3", "m4a", "wav", "flac", "ogg", "opus", "aac", "alac", "aiff")
                 val videoExtensions = setOf("mp4", "mkv", "webm", "mov", "3gp", "avi", "flv", "ts")
@@ -145,9 +146,10 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                 val physicalFiles = (dbByPath.keys.asSequence().map(::File).filter { it.isFile } + localFiles)
                     .distinctBy { it.absolutePath }
 
-                val resultList = physicalFiles.map { file ->
+                val editor = com.omni.app.data.library.MediaEditor(context)
+                val resultList = physicalFiles.toList().map { file ->
                     val dbMatch = dbByPath[file.absolutePath]
-                    if (dbMatch != null) {
+                    val base = if (dbMatch != null) {
                         dbMatch
                     } else {
                         val nameNoExt = file.nameWithoutExtension
@@ -171,10 +173,29 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                             timestamp = file.lastModified()
                         )
                     }
-                }.sortedByDescending { it.timestamp }.toList()
+                    val signature = "${file.lastModified()}:${file.length()}"
+                    val cached = inspectedMetadata[file.absolutePath]?.takeIf { entry ->
+                        entry.first == signature && entry.second.thumbnailUrl?.let { !it.startsWith("/") || File(it).isFile } != false
+                    }?.second
+                    val metadata = cached ?: editor.inspect(base).also {
+                        inspectedMetadata[file.absolutePath] = signature to it
+                    }
+                    base.copy(
+                        title = if (dbMatch == null) metadata.title else base.title,
+                        author = base.author.takeUnless { it == "Unknown" || it == "Local File" }.orEmpty().ifBlank { metadata.author },
+                        album = base.album.ifBlank { metadata.album },
+                        genre = base.genre.ifBlank { metadata.genre },
+                        year = base.year.ifBlank { metadata.year },
+                        trackNumber = base.trackNumber.ifBlank { metadata.trackNumber },
+                        durationMs = metadata.durationMs,
+                        thumbnailUrl = if (base.thumbnailUrl.isNullOrBlank() || base.thumbnailUrl == base.filePath ||
+                            (base.thumbnailUrl.startsWith("/") && !File(base.thumbnailUrl).isFile)) metadata.thumbnailUrl else base.thumbnailUrl
+                    )
+                }.sortedByDescending { it.timestamp }
 
                 ensureActive()
                 _scannedFiles.value = resultList
+                repo.indexMedia(resultList.filter { it != dbByPath[it.filePath] })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SecurityException) {

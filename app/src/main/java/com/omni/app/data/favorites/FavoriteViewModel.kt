@@ -50,7 +50,7 @@ class FavoriteViewModel(app: Application) : AndroidViewModel(app) {
                         id           = media.id,
                         url          = url,
                         title        = media.title,
-                        author       = author,
+                        author       = author.ifBlank { media.author },
                         thumbnailUrl = media.thumbnailUrl,
                         isAudio      = media.isAudio,
                         format       = media.format,

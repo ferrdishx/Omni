@@ -78,7 +78,7 @@ fun OmniNavHost(
 
 
         composable(Screen.Settings.route) {
-            SettingsScreen(onBack = { navController.popBackStack() })
+            SettingsScreen(onBack = { navController.popBackStack() }, playerViewModel = playerViewModel)
         }
     }
 }

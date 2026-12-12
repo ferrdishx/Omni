@@ -28,6 +28,10 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
 
     val mediaController: StateFlow<Player?> = playerController.mediaController
     val currentMediaItem: StateFlow<MediaItem?> = playerController.currentMediaItem
+    val queue = playerController.queue
+    val queueIndex = playerController.queueIndex
+    val soundState = SoundEngine.state
+
     val mediaMetadata: StateFlow<MediaMetadata> = playerController.mediaMetadata
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -116,7 +120,8 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
         val uri = Uri.fromFile(file)
         val thumbUri = resolveThumbnail(download.filePath, download.thumbnail)
 
-        val cleanTitle = download.title.substringBeforeLast('.')
+        val extension = ".${file.extension}"
+        val cleanTitle = if (download.title.endsWith(extension, ignoreCase = true)) download.title.dropLast(extension.length) else download.title
 
         return MediaItem.Builder()
             .setMediaId(download.id)
@@ -145,7 +150,8 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
         val uri = Uri.fromFile(file)
         val thumbUri = resolveThumbnail(download.filePath, download.thumbnailUrl)
 
-        val cleanTitle = download.title.substringBeforeLast('.')
+        val extension = ".${file.extension}"
+        val cleanTitle = if (download.title.endsWith(extension, ignoreCase = true)) download.title.dropLast(extension.length) else download.title
 
         return MediaItem.Builder()
             .setMediaId(download.id)
@@ -155,7 +161,9 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
                     .setTitle(cleanTitle)
                     .setArtist(download.author.takeIf { it != "Unknown" && it != "Local File" && it != "Audio" && it != "Video" })
                     .setAlbumArtist(download.author.takeIf { it != "Unknown" && it != "Local File" && it != "Audio" && it != "Video" })
-                    .setAlbumTitle(cleanTitle)
+                    .setAlbumTitle(download.album.takeIf { it.isNotBlank() })
+                    .setGenre(download.genre.takeIf { it.isNotBlank() })
+                    .setTrackNumber(download.trackNumber.substringBefore('/').toIntOrNull())
                     .setMediaType(androidx.media3.common.MediaMetadata.MEDIA_TYPE_MUSIC)
                     .setExtras(android.os.Bundle().apply {
                         putString("omni_author", download.author)
@@ -216,42 +224,28 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun addToQueue(media: DownloadedMedia) {
         val mediaItem = createMediaItem(media)
-        playerController.mediaController.value?.addMediaItem(mediaItem)
+        playerController.addToQueue(mediaItem, next = false)
     }
 
-    fun getLibraryMedia(): Flow<List<DownloadedMedia>> = downloadDao.getAllMedia().map { dbList ->
-        val baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val omniDir = File(baseDir, "Omni")
-        if (!omniDir.exists()) return@map dbList
+    fun playNext(media: DownloadedMedia) = playerController.addToQueue(createMediaItem(media), next = true)
+    fun moveQueueItem(from: Int, to: Int) = playerController.moveQueueItem(from, to)
+    fun removeQueueItem(index: Int) = playerController.removeQueueItem(index)
+    fun clearUpcoming() = playerController.clearUpcoming()
 
-        val physicalFiles = omniDir.walkTopDown().filter { file ->
-            file.isFile && file.extension.lowercase() in listOf("mp4", "mp3", "m4a", "wav", "flac", "ogg", "mkv", "webm")
-        }.toList()
-
-        physicalFiles.map { file ->
-            val dbMatch = dbList.find { it.filePath == file.absolutePath || File(it.filePath).name == file.name }
-            if (dbMatch != null) {
-                dbMatch
-            } else {
-                val nameNoExt = file.nameWithoutExtension
-                val thumbAudioDir = File(omniDir, ".thumbaudio")
-
-                val localThumb = File(file.parent, "$nameNoExt.jpg").takeIf { it.exists() }
-                    ?: File(thumbAudioDir, "$nameNoExt.jpg").takeIf { it.exists() }
-
-                DownloadedMedia(
-                    id = file.absolutePath,
-                    title = file.nameWithoutExtension.substringBeforeLast('.'),
-                    filePath = file.absolutePath,
-                    thumbnailUrl = localThumb?.absolutePath ?: file.absolutePath,
-                    isAudio = file.extension.lowercase() in listOf("mp3", "m4a", "wav", "flac", "ogg"),
-                    author = "Local File",
-                    format = file.extension.uppercase(),
-                    timestamp = file.lastModified()
-                )
+    fun refreshMetadata(media: DownloadedMedia) {
+        val controller = playerController.mediaController.value ?: return
+        val metadata = createMediaItem(media).mediaMetadata
+        for (index in 0 until controller.mediaItemCount) {
+            val item = controller.getMediaItemAt(index)
+            if (item.localConfiguration?.uri?.path == media.filePath || item.mediaId == media.id) {
+                controller.replaceMediaItem(index, item.buildUpon().setMediaMetadata(metadata).build())
             }
-        }.sortedByDescending { it.timestamp }
-    }.flowOn(Dispatchers.IO)
+        }
+    }
+
+    fun getLibraryMedia(): Flow<List<DownloadedMedia>> = downloadDao.getAllMedia()
+        .map { media -> media.filter { File(it.filePath).isFile }.distinctBy { it.filePath } }
+        .flowOn(Dispatchers.IO)
 
     fun toggleFavorite() {
         val item = currentMediaItem.value ?: return

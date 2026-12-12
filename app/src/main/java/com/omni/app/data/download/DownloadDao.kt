@@ -11,6 +11,9 @@ interface DownloadDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(media: DownloadedMedia)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(media: List<DownloadedMedia>)
+
     @Delete
     suspend fun delete(media: DownloadedMedia)
 

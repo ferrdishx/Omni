@@ -1,216 +1,174 @@
 package com.omni.app.ui.components
 
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.fastCoerceIn
-import androidx.compose.ui.util.lerp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.omni.app.ui.theme.LocalOmniPreferences
-import kotlin.math.abs
 
-data class LiquidNavItem(
-    val route: String,
-    val label: String,
-    val icon: ImageVector
-)
+data class LiquidNavItem(val route: String, val label: String, val icon: ImageVector)
 
 @Composable
 fun LiquidNavigationBar(
     items: List<LiquidNavItem>,
     selectedRoute: String?,
     onItemClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
 ) {
     val settings = LocalOmniPreferences.current
-    val isDark = when (settings.themeMode) {
-        "Light" -> false
-        "Dark" -> true
-        else -> isSystemInDarkTheme()
-    }
-    val accentColor   = MaterialTheme.colorScheme.primary
-    val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-    val isLowPerf = settings.lowPerfMode
-
-    val animIndex = remember { Animatable(selectedIndex.toFloat()) }
-    LaunchedEffect(selectedIndex) {
-        if (isLowPerf) {
-            animIndex.snapTo(selectedIndex.toFloat())
-        } else {
-            animIndex.animateTo(
-                selectedIndex.toFloat(),
-                spring(dampingRatio = 0.72f, stiffness = 400f)
-            )
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        if (!isLowPerf) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .graphicsLayer {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            renderEffect = RenderEffect
-                                .createBlurEffect(40f, 40f, Shader.TileMode.CLAMP)
-                                .asComposeRenderEffect()
-                        }
-                        clip = true
-                        shape = RoundedCornerShape(32.dp)
-                    }
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .clip(RoundedCornerShape(32.dp))
-                .background(if (isDark) Color(0xFF1A1B1F) else Color(0xFFF5F5F7))
-                .border(
-                    width = 0.8.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.05f),
-                    shape = RoundedCornerShape(32.dp)
-                )
+    val reduced = settings.reduceAnimations || settings.lowPerfMode
+    val glass =
+        settings.glassNavigation &&
+            !settings.lowPerfMode &&
+            Build.VERSION.SDK_INT >= 31 &&
+            backdrop != null
+    val selected = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+    val position by
+        animateFloatAsState(
+            targetValue = selected.toFloat(),
+            animationSpec = if (reduced) snap() else spring(dampingRatio = 0.9f, stiffness = 430f),
+            label = "navigationPosition",
         )
-
-        BoxWithConstraints(
-            modifier = Modifier
+    val shape = RoundedCornerShape(32.dp)
+    val tint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (glass) 0.58f else 0.98f)
+    BoxWithConstraints(
+        modifier =
+            modifier
                 .fillMaxWidth()
-                .height(64.dp)
-        ) {
-            val density    = LocalDensity.current
-            val tabWidthPx = constraints.maxWidth.toFloat() / items.size
-
-            val pillScaleX by remember(isLowPerf) {
-                derivedStateOf {
-                    if (isLowPerf) 1f else {
-                        val v = animIndex.velocity / 20f
-                        1f / (1f - (v * 0.8f).coerceAtMost(0.25f).coerceAtLeast(-0.25f))
-                    }
-                }
-            }
-            val pillScaleY by remember(isLowPerf) {
-                derivedStateOf {
-                    if (isLowPerf) 1f else {
-                        1f - (abs(animIndex.velocity / 20f) * 0.18f).coerceAtMost(0.13f).coerceAtLeast(0f)
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        translationX = animIndex.value * tabWidthPx
-                        scaleX = pillScaleX
-                        scaleY = pillScaleY
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    }
-                    .width(with(density) { tabWidthPx.toDp() })
-                    .fillMaxHeight()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = if (isDark) 0.30f else 0.18f),
-                                accentColor.copy(alpha = if (isDark) 0.12f else 0.07f)
-                            )
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .height(66.dp)
+                .then(
+                    if (glass)
+                        Modifier.drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { shape },
+                            effects = {
+                                vibrancy()
+                                blur(12.dp.toPx())
+                                lens(18.dp.toPx(), 7.dp.toPx())
+                            },
+                        )
+                    else Modifier
+                )
+                .clip(shape)
+                .background(tint)
+                .border(
+                    0.8.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
+                        )
+                    ),
+                    shape,
+                )
+    ) {
+        val width = maxWidth / items.size.coerceAtLeast(1)
+        Box(
+            Modifier.offset(x = width * position + 4.dp, y = 4.dp)
+                .width(width - 8.dp)
+                .height(58.dp)
+                .then(
+                    if (glass)
+                        Modifier.drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { RoundedCornerShape(28.dp) },
+                            effects = {
+                                vibrancy()
+                                blur(3.dp.toPx())
+                                lens(18.dp.toPx(), 10.dp.toPx())
+                            },
+                        )
+                    else Modifier
+                )
+                .clip(RoundedCornerShape(28.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.23f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
                         )
                     )
-                    .border(
-                        width = 0.8.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = if (isDark) 0.55f else 0.38f),
-                                accentColor.copy(alpha = if (isDark) 0.15f else 0.10f)
-                            )
-                        ),
-                        shape = RoundedCornerShape(22.dp)
+                )
+                .border(
+                    0.7.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                    RoundedCornerShape(28.dp),
+                )
+        )
+        Row(Modifier.fillMaxSize()) {
+            items.forEachIndexed { index, item ->
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by
+                    animateFloatAsState(
+                        if (pressed && !reduced) 0.91f else 1f,
+                        if (reduced) snap() else spring(dampingRatio = 1f, stiffness = 650f),
+                        label = "navigationPress",
                     )
-            )
-
-            Row(modifier = Modifier.fillMaxSize()) {
-                items.forEachIndexed { index, item ->
-                    val progress = if (isLowPerf) {
-                        if (index == selectedIndex) 1f else 0f
-                    } else {
-                        (1f - abs(animIndex.value - index)).coerceAtMost(1f).coerceAtLeast(0f)
-                    }
-
-                    val unselected = if (isDark)
-                        Color.White.copy(alpha = 0.50f)
-                    else
-                        Color.Black.copy(alpha = 0.45f)
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { onItemClick(item.route) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .offset(y = (progress * 2).dp)
-                                .graphicsLayer {
-                                    if (!isLowPerf) {
-                                        val scale = lerp(1f, 1.12f, progress)
-                                        scaleX = scale
-                                        scaleY = scale
-                                    }
-                                }
+                val color by
+                    animateColorAsState(
+                        if (selected == index) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tween(if (reduced) 0 else 180),
+                        label = "navigationColor",
+                    )
+                Column(
+                    Modifier.weight(1f)
+                        .fillMaxHeight()
+                        .selectable(
+                            selected == index,
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
                         ) {
-                            Icon(
-                                imageVector       = item.icon,
-                                contentDescription = item.label,
-                                tint              = lerp(unselected, accentColor, progress),
-                                modifier          = Modifier.size(24.dp)
-                            )
-                            if (progress > 0.5f) {
-                                Text(
-                                    text          = item.label,
-                                    color         = accentColor,
-                                    fontSize      = 10.sp,
-                                    fontWeight    = FontWeight.ExtraBold,
-                                    letterSpacing = 0.02.sp,
-                                    maxLines      = 1,
-                                    modifier      = Modifier.padding(top = 1.dp)
-                                )
-                            }
+                            onItemClick(item.route)
                         }
-                    }
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        item.icon,
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(23.dp),
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        item.label,
+                        color = color,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        maxLines = 1,
+                    )
                 }
             }
         }

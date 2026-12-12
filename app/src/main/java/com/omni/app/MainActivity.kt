@@ -12,6 +12,8 @@ import android.os.Environment
 import android.provider.Settings
 import android.util.Rational
 import android.app.PictureInPictureParams
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -153,6 +155,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val userPrefs  = remember { UserPreferences(context) }
         val scope      = rememberCoroutineScope()
 
+        val contentBackdrop = rememberLayerBackdrop()
         val playerViewModel: OmniPlayerViewModel = viewModel()
         val currentMedia by playerViewModel.currentMediaItem.collectAsStateWithLifecycle()
         val isPlaying   by playerViewModel.isPlaying.collectAsStateWithLifecycle()
@@ -274,7 +277,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
         Box(modifier = Modifier.fillMaxSize()) {
 
             Scaffold(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().layerBackdrop(contentBackdrop),
                 bottomBar = {
                     val bottomPad = when {
                         showNavBar && showSheet -> MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
@@ -337,6 +340,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                         .navigationBarsPadding()
                 ) {
                     LiquidNavigationBar(
+                        backdrop = contentBackdrop,
                         items = listOf(
                             LiquidNavItem(Screen.Home.route, "Home", Icons.Rounded.Home),
                             LiquidNavItem(Screen.Downloads.route, "Downloads", Icons.Rounded.Download),

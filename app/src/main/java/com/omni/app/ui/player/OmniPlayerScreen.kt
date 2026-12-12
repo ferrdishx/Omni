@@ -18,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -114,6 +116,14 @@ fun OmniPlayerScreen(
     val defaultBg = if (isDark) Color(0xFF0F0F14) else Color(0xFFF5F5F7)
     var dominantColor by remember { mutableStateOf(defaultBg) }
     val artworkUri = currentMediaItem?.mediaMetadata?.artworkUri
+    val density = LocalDensity.current
+    var artworkDragging by remember { mutableStateOf(false) }
+    var artworkDrag by remember { mutableFloatStateOf(0f) }
+    val artworkOffset by animateFloatAsState(
+        targetValue = if (reduceMotion) 0f else artworkDrag,
+        animationSpec = if (artworkDragging || reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 430f),
+        label = "artworkSwipe"
+    )
 
     LaunchedEffect(artworkUri, isDark) {
         if (artworkUri == null) { dominantColor = defaultBg; return@LaunchedEffect }
@@ -266,7 +276,26 @@ fun OmniPlayerScreen(
                     .graphicsLayer {
                         scaleX = artScale
                         scaleY = artScale
+                        translationX = artworkOffset
+                        rotationZ = if (reduceMotion) 0f else artworkOffset / with(density) { 90.dp.toPx() } * 1.8f
                     }
+                    .then(if (!isVideo) Modifier.pointerInput(Unit) {
+                        val threshold = with(density) { 60.dp.toPx() }
+                        detectHorizontalDragGestures(
+                            onDragStart = { artworkDragging = true },
+                            onDragCancel = { artworkDrag = 0f; artworkDragging = false },
+                            onDragEnd = {
+                                if (artworkDrag < -threshold) viewModel.playNext()
+                                else if (artworkDrag > threshold) viewModel.playPrevious()
+                                artworkDrag = 0f
+                                artworkDragging = false
+                            },
+                            onHorizontalDrag = { change, delta ->
+                                change.consume()
+                                artworkDrag = (artworkDrag + delta).coerceIn(-threshold * 1.5f, threshold * 1.5f)
+                            }
+                        )
+                    } else Modifier)
                     .clip(RoundedCornerShape(if (isVideo && videoAspectRatio > 1.2f) 0.dp else 20.dp))
                     .background(Color(0xFF1A1A1A))
                     .clickable { if (isVideo) isFullscreen = true }
@@ -645,13 +674,7 @@ fun OmniPlayerScreen(
         }
 
         if (showPlaylist.value) {
-            PlaylistDrawer(
-                queue = viewModel.getQueue(),
-                currentMediaItem = currentMediaItem,
-                isDark = isDark,
-                onClose = { showPlaylist.value = false },
-                onSkipTo = { viewModel.skipToQueueItem(it) }
-            )
+            QueueSheet(viewModel, onClose = { showPlaylist.value = false })
         }
 
         if (showSleepTimerMenu) {
@@ -687,11 +710,10 @@ fun OmniPlayerScreen(
         }
 
         if (showPlaybackSettings) {
-            PlaybackSettingsDialog(
+            SoundControlsSheet(
                 viewModel = viewModel,
-                isDark = isDark,
-                onDismiss = { showPlaybackSettings = false },
-                onShowSleepTimer = { showPlaybackSettings = false; showSleepTimerMenu = true }
+                onClose = { showPlaybackSettings = false },
+                onSleepTimer = { showPlaybackSettings = false; showSleepTimerMenu = true }
             )
         }
     }
@@ -930,171 +952,6 @@ private fun Color.lighten(by: Float): Color =
         green = (green + (1f - green) * by).coerceIn(0f, 1f),
         blue  = (blue  + (1f - blue)  * by).coerceIn(0f, 1f)
     )
-
-@Composable
-fun PlaybackSettingsDialog(
-    viewModel: OmniPlayerViewModel,
-    isDark: Boolean,
-    onDismiss: () -> Unit,
-    onShowSleepTimer: () -> Unit
-) {
-    val currentSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
-    val currentPitch by viewModel.playbackPitch.collectAsStateWithLifecycle()
-
-    var tempSpeed by remember { mutableFloatStateOf(currentSpeed) }
-    var tempPitch by remember { mutableFloatStateOf(currentPitch) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = if (isDark) Color(0xFF1C1C1E) else Color.White,
-            modifier = Modifier.fillMaxWidth().padding(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp).fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("Audio settings",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (isDark) Color.White else Color.Black)
-
-                Spacer(Modifier.height(28.dp))
-                PlaybackSlider("Playback speed", tempSpeed, 0.5f..4.0f,
-                    { tempSpeed = it }, "x", isDark)
-                Spacer(Modifier.height(28.dp))
-                PlaybackSlider("Pitch", tempPitch, 0.5f..2.0f,
-                    { tempPitch = it }, "", isDark)
-                Spacer(Modifier.height(28.dp))
-
-                Button(
-                    onClick = onShowSleepTimer,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = (if (isDark) Color.White else Color.Black).copy(alpha = 0.10f),
-                        contentColor = if (isDark) Color.White else Color.Black
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Rounded.Timer, null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text("Sleep Timer", fontWeight = FontWeight.Bold)
-                }
-
-                Spacer(Modifier.height(20.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(
-                        onClick = {
-                            tempSpeed = 1f
-                            tempPitch = 1f
-                            viewModel.setPlaybackSpeed(1f)
-                            viewModel.setPitch(1f)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Reset", color = (if (isDark) Color.White else Color.Black).copy(alpha = 0.6f)) }
-                    Button(
-                        onClick = {
-                            viewModel.setPlaybackSpeed(tempSpeed)
-                            viewModel.setPitch(tempPitch)
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) { Text("Done", fontWeight = FontWeight.Bold) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun PlaybackSlider(
-    label: String, value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit, unit: String,
-    isDark: Boolean
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(label, color = (if (isDark) Color.White else Color.Black).copy(alpha = 0.6f),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-            AnimatedContent(targetState = value, label = "val") {
-                Text(String.format(Locale.getDefault(), "%.2f%s", it, unit),
-                    color = if (isDark) Color.White else Color.Black, style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Slider(
-            value = value,
-            onValueChange = { onValueChange((it * 20f).roundToInt() / 20f) },
-            valueRange = valueRange,
-            colors = SliderDefaults.colors(
-                thumbColor = if (isDark) Color.White else Color.Black,
-                activeTrackColor = if (isDark) Color.White else Color.Black,
-                inactiveTrackColor = (if (isDark) Color.White else Color.Black).copy(alpha = 0.1f)
-            )
-        )
-    }
-}
-
-@Composable
-fun PlaylistDrawer(
-    queue: List<androidx.media3.common.MediaItem>,
-    currentMediaItem: androidx.media3.common.MediaItem?,
-    isDark: Boolean,
-    onClose: () -> Unit,
-    onSkipTo: (Int) -> Unit
-) {
-    Surface(modifier = Modifier.fillMaxSize(), color = (if (isDark) Color.Black else Color.White).copy(alpha = 0.95f)) {
-        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("Up Next", color = if (isDark) Color.White else Color.Black,
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, null, tint = if (isDark) Color.White else Color.Black) }
-            }
-            Spacer(Modifier.height(16.dp))
-            androidx.compose.foundation.lazy.LazyColumn {
-                items(queue.size) { index ->
-                    val item      = queue[index]
-                    val isCurrent = item.mediaId == currentMediaItem?.mediaId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSkipTo(index) }
-                            .background(
-                                if (isCurrent) (if (isDark) Color.White else Color.Black).copy(alpha = 0.08f) else Color.Transparent,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AsyncImage(
-                            model = item.mediaMetadata.artworkUri,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                item.mediaMetadata.title?.toString() ?: "Unknown",
-                                color = if (isCurrent) MaterialTheme.colorScheme.primary else (if (isDark) Color.White else Color.Black),
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                item.mediaMetadata.artist?.toString() ?: "Unknown",
-                                color = Color.Gray, style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 private fun formatTime(ms: Long): String {
     val s = ms / 1000

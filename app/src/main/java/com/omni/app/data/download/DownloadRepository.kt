@@ -26,6 +26,14 @@ class DownloadRepository(private val context: Context) {
     val downloads: StateFlow<List<DownloadItem>> = _downloads.asStateFlow()
 
     val completedMedia = downloadDao.getAllMedia()
+    private val mutableLibraryRevision = MutableStateFlow(0)
+    val libraryRevision = mutableLibraryRevision.asStateFlow()
+
+    fun invalidateLibrary() { mutableLibraryRevision.update { it + 1 } }
+
+    suspend fun indexMedia(media: List<DownloadedMedia>) {
+        if (media.isNotEmpty()) downloadDao.insertAll(media)
+    }
 
     suspend fun insertMedia(media: DownloadedMedia) {
         downloadDao.insert(media)
@@ -150,17 +158,23 @@ class DownloadRepository(private val context: Context) {
                                 copy(
                                     title = info.title ?: title,
                                     author = info.uploader ?: author,
-                                    thumbnailUrl = info.thumbnailUrl ?: thumbnailUrl
+                                    thumbnailUrl = info.thumbnailUrl ?: thumbnailUrl,
+                                    fileSize = info.estimatedBytes?.let { "≈ %.1f MB".format(java.util.Locale.US, it / (1024.0 * 1024)) } ?: fileSize
                                 )
                             }
                         }
                     }
                 }
+                val onStage: (DownloadStatus) -> Unit = { stage ->
+                    synchronized(queueLock) {
+                        if (isActive) updateActive(item.id) { copy(status = stage, speed = "", eta = "") }
+                    }
+                }
                 val file = if (isAudio) {
-                    YtDlpManager.downloadAudio(item, outputDir, onProgress, onMetadata)
+                    YtDlpManager.downloadAudio(item, outputDir, onProgress, onMetadata, onStage)
                 } else {
                     val maxHeight = heightInPixels.find(item.quality)?.groupValues?.get(1)?.toIntOrNull()
-                    YtDlpManager.downloadVideo(item, outputDir, maxHeight, onProgress, onMetadata)
+                    YtDlpManager.downloadVideo(item, outputDir, maxHeight, onProgress, onMetadata, onStage)
                 }.getOrThrow()
 
                 val resolvedItem = _downloads.value.firstOrNull { it.id == item.id } ?: item
@@ -177,7 +191,7 @@ class DownloadRepository(private val context: Context) {
                 synchronized(queueLock) {
                     ensureActive()
                     committingDownloads.add(item.id)
-                    update(item.id) { copy(status = DownloadStatus.EMBEDDING) }
+                    update(item.id) { copy(status = DownloadStatus.SAVING) }
                 }
                 if (!isAudio && item.embedSubtitles) moveSubtitles(file, omniDir)
 
@@ -208,9 +222,19 @@ class DownloadRepository(private val context: Context) {
                 synchronized(queueLock) {
                     if (isActive) {
                         val details = e.message.orEmpty().trim()
-                        val message = details.lineSequence()
-                            .filter { it.trimStart().startsWith("ERROR:") }
-                            .lastOrNull()?.trim() ?: details.ifBlank { "Download failed. Please try again." }
+                        val rawMessage = details.lineSequence().filter { it.trimStart().startsWith("ERROR:") }
+                            .lastOrNull()?.trim() ?: details
+                        val message = when {
+                            details.contains("HTTP Error 403", true) -> "The site refused this download. Please try again in a moment."
+                            details.contains("HTTP Error 429", true) -> "The site is limiting requests. Wait a little before retrying."
+                            details.contains("Requested format is not available", true) -> "No playable format was returned for this video. Please retry."
+                            details.contains("Unsupported URL", true) -> "This link is not supported by the download engine."
+                            details.contains("Sign in", true) || details.contains("LOGIN_REQUIRED", true) -> "This video requires sign-in. Try a publicly accessible video."
+                            details.contains("timed out", true) -> "The connection timed out. Check your network and try again."
+                            details.contains("No space left", true) -> "There is not enough free storage for this download."
+                            details.contains("Permission denied", true) -> "Storage access was denied. Check the download folder and app permissions."
+                            else -> rawMessage.ifBlank { "Download failed. Please try again." }
+                        }
                         update(item.id) { copy(status = DownloadStatus.FAILED, errorMessage = message, errorDetails = details) }
                         notificationHelper.showFailedNotification(item.id, item.title, message)
                     }
@@ -280,14 +304,16 @@ class DownloadRepository(private val context: Context) {
 
     suspend fun deleteMedia(item: DownloadedMedia) {
         withContext(Dispatchers.IO) {
-            downloadDao.deleteById(item.id)
             val file = File(item.filePath)
-            if (file.exists()) file.delete()
+            check(!file.exists() || file.delete()) { "The file could not be deleted. Check storage permissions." }
+            downloadDao.deleteById(item.id)
+            database.favoriteDao().deleteById(item.id)
 
             item.thumbnailUrl?.let {
                 if (it.startsWith("/")) {
                     val thumbFile = File(it)
-                    if (thumbFile.exists()) thumbFile.delete()
+                    val generated = thumbFile.parentFile?.name in setOf(".thumbaudio", ".thumbnails", "artwork", "embeddedArtwork")
+                    if (generated && thumbFile.absolutePath != file.absolutePath && thumbFile.exists()) thumbFile.delete()
                 }
             }
 

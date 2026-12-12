@@ -1,0 +1,207 @@
+package com.omni.app.ui.player
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SoundControlsSheet(
+    viewModel: OmniPlayerViewModel,
+    onClose: () -> Unit,
+    onSleepTimer: (() -> Unit)? = null,
+) {
+    val state by viewModel.soundState.collectAsStateWithLifecycle()
+    val speed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
+    val pitch by viewModel.playbackPitch.collectAsStateWithLifecycle()
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Sound & playback", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            if (state.attached) "Audio session active"
+                            else "Play a track to activate sound effects",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close") }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Equalizer & effects",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Switch(state.enabled, SoundEngine::setEnabled)
+                }
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Flat", "Bass", "Vocal", "Treble", "Warm")) { name ->
+                        FilterChip(
+                            selected = state.preset == name,
+                            onClick = { SoundEngine.setPreset(name) },
+                            enabled = state.centers.isNotEmpty(),
+                            label = { Text(name) },
+                        )
+                    }
+                }
+            }
+            if (state.attached && state.centers.isEmpty())
+                item {
+                    Text(
+                        "This audio session does not provide an equalizer.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            items(state.centers.size) { band ->
+                val hz = state.centers[band]
+                val label = if (hz >= 1000) "%.1f kHz".format(Locale.US, hz / 1000f) else "$hz Hz"
+                SoundSlider(
+                    label,
+                    state.levels[band] / 100f,
+                    state.minimum / 100f..state.maximum / 100f,
+                    { SoundEngine.setBand(band, (it * 100).toInt()) },
+                    { "%+.1f dB".format(Locale.US, it) },
+                    enabled = state.enabled,
+                )
+            }
+            item {
+                SoundSlider(
+                    "Preamp",
+                    state.preamp,
+                    -12f..0f,
+                    SoundEngine::setPreamp,
+                    { "%.1f dB".format(Locale.US, it) },
+                )
+            }
+            if (state.bassAvailable)
+                item {
+                    SoundSlider(
+                        "Bass boost",
+                        state.bass / 10f,
+                        0f..100f,
+                        { SoundEngine.setBass((it * 10).toInt()) },
+                        { "${it.toInt()}%" },
+                        state.enabled,
+                    )
+                }
+            if (state.spatialAvailable)
+                item {
+                    SoundSlider(
+                        "Spatial effect",
+                        state.spatial / 10f,
+                        0f..100f,
+                        { SoundEngine.setSpatial((it * 10).toInt()) },
+                        { "${it.toInt()}%" },
+                        state.enabled,
+                    )
+                }
+            if (state.gainAvailable)
+                item {
+                    SoundSlider(
+                        "Loudness gain",
+                        state.gain / 100f,
+                        0f..6f,
+                        { SoundEngine.setGain((it * 100).toInt()) },
+                        { "+%.1f dB".format(Locale.US, it) },
+                        state.enabled,
+                    )
+                }
+            item { HorizontalDivider() }
+            item {
+                SoundSlider(
+                    "Playback speed",
+                    speed.coerceIn(0.25f, 3f),
+                    0.25f..3f,
+                    viewModel::setPlaybackSpeed,
+                    { "%.2f×".format(Locale.US, it) },
+                )
+            }
+            item {
+                SoundSlider(
+                    "Pitch",
+                    pitch.coerceIn(0.5f, 2f),
+                    0.5f..2f,
+                    viewModel::setPitch,
+                    { "%.2f×".format(Locale.US, it) },
+                )
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Skip silence")
+                        Text(
+                            "Skip quiet gaps during playback",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(state.skipSilence, SoundEngine::setSkipSilence)
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            SoundEngine.setPreset("Flat")
+                            SoundEngine.setPreamp(0f)
+                            SoundEngine.setBass(0)
+                            SoundEngine.setSpatial(0)
+                            SoundEngine.setGain(0)
+                            SoundEngine.setSkipSilence(false)
+                            viewModel.setPlaybackSpeed(1f)
+                            viewModel.setPitch(1f)
+                        }
+                    ) {
+                        Text("Reset")
+                    }
+                    onSleepTimer?.let { action ->
+                        FilledTonalButton(onClick = action) { Text("Sleep timer") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SoundSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    format: (Float) -> String,
+    enabled: Boolean = true,
+) {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                format(value),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        Slider(value.coerceIn(range), onChange, valueRange = range, enabled = enabled)
+    }
+}

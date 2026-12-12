@@ -46,6 +46,9 @@ interface FavoriteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: FavoriteItem)
 
+    @Query("UPDATE favorites SET title=:title, author=:author, thumbnailUrl=:artwork WHERE filePath=:path")
+    suspend fun updateMetadata(path: String, title: String, author: String, artwork: String?)
+
     @Delete
     suspend fun delete(item: FavoriteItem)
 

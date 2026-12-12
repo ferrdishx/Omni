@@ -44,6 +44,7 @@ object PreferenceKeys {
     val DOWNLOAD_PATH       = stringPreferencesKey("download_path")
     val OUTPUT_TEMPLATE     = stringPreferencesKey("output_template")
 
+    val GLASS_NAVIGATION = booleanPreferencesKey("glass_navigation")
     val THEME_MODE          = stringPreferencesKey("theme_mode")
     val ACCENT_COLOR        = stringPreferencesKey("accent_color")
     val UI_STYLE            = stringPreferencesKey("ui_style")
@@ -92,6 +93,7 @@ data class OmniPreferences(
     val downloadPath: String = "Downloads/Omni",
     val outputTemplate: String = "%(title)s.%(ext)s",
 
+    val glassNavigation: Boolean = true,
     val themeMode: String = "System default",
     val accentColor: String = "Blue",
     val uiStyle: String = "Comfort",
@@ -148,6 +150,7 @@ class UserPreferences(private val context: Context) {
             downloadPath    = prefs[PreferenceKeys.DOWNLOAD_PATH]   ?: "Downloads/Omni",
             outputTemplate  = prefs[PreferenceKeys.OUTPUT_TEMPLATE] ?: "%(title)s.%(ext)s",
 
+            glassNavigation = prefs[PreferenceKeys.GLASS_NAVIGATION] ?: true,
             themeMode      = prefs[PreferenceKeys.THEME_MODE]      ?: "System default",
             accentColor    = prefs[PreferenceKeys.ACCENT_COLOR]    ?: "Blue",
             uiStyle        = prefs[PreferenceKeys.UI_STYLE]        ?: "Comfort",
@@ -197,6 +200,7 @@ class UserPreferences(private val context: Context) {
     suspend fun setDownloadPath(v: String)      = save(PreferenceKeys.DOWNLOAD_PATH, v)
     suspend fun setOutputTemplate(v: String)    = save(PreferenceKeys.OUTPUT_TEMPLATE, v)
 
+    suspend fun setGlassNavigation(v: Boolean) = save(PreferenceKeys.GLASS_NAVIGATION, v)
     suspend fun setThemeMode(v: String)         = save(PreferenceKeys.THEME_MODE, v)
     suspend fun setAccentColor(v: String)       = save(PreferenceKeys.ACCENT_COLOR, v)
     suspend fun setUiStyle(v: String)           = save(PreferenceKeys.UI_STYLE, v)

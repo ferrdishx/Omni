@@ -15,6 +15,12 @@ import kotlinx.coroutines.flow.asStateFlow
 
 class OmniPlayerController(private val context: Context) {
 
+    private var pendingPlayback: Pair<List<MediaItem>, Int>? = null
+    private val mutableQueue = MutableStateFlow<List<MediaItem>>(emptyList())
+    val queue = mutableQueue.asStateFlow()
+    private val mutableQueueIndex = MutableStateFlow(0)
+    val queueIndex = mutableQueueIndex.asStateFlow()
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val _mediaController = MutableStateFlow<MediaController?>(null)
     val mediaController: StateFlow<MediaController?> = _mediaController.asStateFlow()
@@ -55,11 +61,7 @@ class OmniPlayerController(private val context: Context) {
     private val _videoAspectRatio = MutableStateFlow(1f)
     val videoAspectRatio: StateFlow<Float> = _videoAspectRatio.asStateFlow()
 
-    private val _sleepTimerRemaining = MutableStateFlow<Long?>(null)
-    val sleepTimerRemaining: StateFlow<Long?> = _sleepTimerRemaining.asStateFlow()
-
-    private var sleepTimerJob: kotlinx.coroutines.Job? = null
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+    val sleepTimerRemaining: StateFlow<Long?> = SoundEngine.sleepTimerRemaining
 
     init {
         val sessionToken = SessionToken(context, ComponentName(context, OmniPlayerService::class.java))
@@ -68,6 +70,11 @@ class OmniPlayerController(private val context: Context) {
             val controller = controllerFuture?.get()
             _mediaController.value = controller
             controller?.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    mutableQueue.value = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+                    mutableQueueIndex.value = player.currentMediaItemIndex.coerceAtLeast(0)
+                }
+
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     _currentMediaItem.value = mediaItem
                     _duration.value = controller.duration.coerceAtLeast(0L)
@@ -112,6 +119,9 @@ class OmniPlayerController(private val context: Context) {
             })
             _currentMediaItem.value = controller?.currentMediaItem
             _mediaMetadata.value = controller?.mediaMetadata ?: androidx.media3.common.MediaMetadata.EMPTY
+            mutableQueue.value = controller?.let { player -> (0 until player.mediaItemCount).map { player.getMediaItemAt(it) } }.orEmpty()
+            mutableQueueIndex.value = controller?.currentMediaItemIndex?.coerceAtLeast(0) ?: 0
+            pendingPlayback?.let { (items, index) -> pendingPlayback = null; play(items, index) }
             updateAudioFormat(controller)
             _isPlaying.value = controller?.isPlaying ?: false
             _playbackState.value = controller?.playbackState ?: Player.STATE_IDLE
@@ -159,7 +169,13 @@ class OmniPlayerController(private val context: Context) {
     }
 
     fun play(mediaItems: List<MediaItem>, startIndex: Int = 0) {
-        _mediaController.value?.let {
+        if (mediaItems.isEmpty()) return
+        val controller = _mediaController.value
+        if (controller == null) {
+            pendingPlayback = mediaItems to startIndex
+            return
+        }
+        controller.let {
             it.setMediaItems(mediaItems)
             it.prepare()
             if (startIndex >= 0 && startIndex < it.mediaItemCount) {
@@ -209,7 +225,34 @@ class OmniPlayerController(private val context: Context) {
     }
 
     fun skipToQueueItem(index: Int) {
-        _mediaController.value?.seekTo(index, 0L)
+        _mediaController.value?.let { player ->
+            if (index in 0 until player.mediaItemCount) { player.seekTo(index, 0L); player.play() }
+        }
+    }
+
+    fun addToQueue(item: MediaItem, next: Boolean) {
+        _mediaController.value?.let { player ->
+            val position = if (next) (player.currentMediaItemIndex + 1).coerceIn(0, player.mediaItemCount) else player.mediaItemCount
+            player.addMediaItem(position, item)
+            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        }
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        _mediaController.value?.let { player ->
+            if (from in 0 until player.mediaItemCount && to in 0 until player.mediaItemCount) player.moveMediaItem(from, to)
+        }
+    }
+
+    fun removeQueueItem(index: Int) {
+        _mediaController.value?.let { player -> if (index in 0 until player.mediaItemCount) player.removeMediaItem(index) }
+    }
+
+    fun clearUpcoming() {
+        _mediaController.value?.let { player ->
+            val start = (player.currentMediaItemIndex + 1).coerceAtLeast(0)
+            if (start < player.mediaItemCount) player.removeMediaItems(start, player.mediaItemCount)
+        }
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -230,31 +273,10 @@ class OmniPlayerController(private val context: Context) {
         _mediaController.value?.seekTo(positionMs)
     }
 
-    fun startSleepTimer(minutes: Int) {
-        stopSleepTimer()
-        if (minutes <= 0) return
-
-        val totalMs = minutes * 60 * 1000L
-        val endTime = System.currentTimeMillis() + totalMs
-
-        sleepTimerJob = scope.launch {
-            while (System.currentTimeMillis() < endTime) {
-                _sleepTimerRemaining.value = (endTime - System.currentTimeMillis()).coerceAtLeast(0L)
-                delay(1000)
-            }
-            _sleepTimerRemaining.value = null
-            _mediaController.value?.pause()
-        }
-    }
-
-    fun stopSleepTimer() {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        _sleepTimerRemaining.value = null
-    }
+    fun startSleepTimer(minutes: Int) = SoundEngine.startSleepTimer(minutes)
+    fun stopSleepTimer() = SoundEngine.stopSleepTimer()
 
     fun release() {
-        stopSleepTimer()
         controllerFuture?.let {
             MediaController.releaseFuture(it)
         }

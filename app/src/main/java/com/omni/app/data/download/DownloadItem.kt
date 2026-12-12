@@ -8,6 +8,7 @@ enum class DownloadStatus {
     DOWNLOADING,
     CONVERTING,
     EMBEDDING,
+    SAVING,
     COMPLETED,
     FAILED,
     CANCELLED

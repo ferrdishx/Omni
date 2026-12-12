@@ -14,6 +14,7 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.youtubedl_android.mapper.VideoInfo as YtVideoInfo
 import com.omni.app.data.download.AvailableFormat
 import com.omni.app.data.download.DownloadItem
+import com.omni.app.data.download.DownloadStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
@@ -56,6 +57,11 @@ object YtDlpManager {
         addOption("--remote-components", "ejs:github")
         engineCachePath?.let { addOption("--cache-dir", it) }
     }
+
+    fun currentVersion(context: Context): String = listOfNotNull(
+        YoutubeDL.getInstance().version(context),
+        context.getSharedPreferences("download_engine", Context.MODE_PRIVATE).getString("bundled_engine_version", null)
+    ).maxOrNull() ?: BUNDLED_ENGINE_VERSION
 
     suspend fun initialize(context: Context, onProgress: (Float) -> Unit = {}): Boolean =
         initializationMutex.withLock {
@@ -137,7 +143,8 @@ object YtDlpManager {
         val duration: Long?,
         val viewCount: Long?,
         val uploader: String?,
-        val availableFormats: List<AvailableFormat> = emptyList()
+        val availableFormats: List<AvailableFormat> = emptyList(),
+        val estimatedBytes: Long? = null
     )
 
     suspend fun fetchMediaPreview(url: String, context: Context): VideoInfo? =
@@ -191,7 +198,7 @@ object YtDlpManager {
     )
 
     suspend fun searchVideos(query: String, context: Context, count: Int = 20): List<SearchResult> = withContext(Dispatchers.IO) {
-        if (!initialize(context)) return@withContext emptyList()
+        check(initialize(context)) { "Could not initialize the download engine" }
         try {
             val request = YoutubeDLRequest("ytsearch$count:$query")
             request.addOption("--dump-single-json")
@@ -246,8 +253,8 @@ object YtDlpManager {
             results
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            emptyList()
+        } catch (e: Exception) {
+            throw e
         }
     }
 
@@ -395,7 +402,8 @@ object YtDlpManager {
         outputDir: File,
         maxHeight: Int?,
         onProgress: (Float, String, String) -> Unit = { _, _, _ -> },
-        onMetadata: (VideoInfo) -> Unit = {}
+        onMetadata: (VideoInfo) -> Unit = {},
+        onStage: (DownloadStatus) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
 
@@ -427,7 +435,7 @@ object YtDlpManager {
 
             request.addOption("-o", "${outputDir.absolutePath}/${item.outputTemplate}")
 
-            Result.success(executeDownload(request, onProgress) { info ->
+            Result.success(executeDownload(request, onProgress, onStage) { info ->
                 previewCache.put(item.url, info)
                 onMetadata(info)
             })
@@ -442,7 +450,8 @@ object YtDlpManager {
         item: DownloadItem,
         outputDir: File,
         onProgress: (Float, String, String) -> Unit = { _, _, _ -> },
-        onMetadata: (VideoInfo) -> Unit = {}
+        onMetadata: (VideoInfo) -> Unit = {},
+        onStage: (DownloadStatus) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
 
@@ -468,7 +477,7 @@ object YtDlpManager {
 
             request.addOption("-o", "${outputDir.absolutePath}/${item.outputTemplate}")
 
-            Result.success(executeDownload(request, onProgress) { info ->
+            Result.success(executeDownload(request, onProgress, onStage) { info ->
                 previewCache.put(item.url, info)
                 onMetadata(info)
             })
@@ -482,10 +491,11 @@ object YtDlpManager {
     private suspend fun executeDownload(
         request: YoutubeDLRequest,
         onProgress: (Float, String, String) -> Unit,
+        onStage: (DownloadStatus) -> Unit,
         onMetadata: (VideoInfo) -> Unit
     ): File {
         request.addOption("--print", "after_move:${OUTPUT_PATH_PREFIX}%(filepath)j")
-        request.addOption("--print", "before_dl:${METADATA_PREFIX}%(.{title,uploader,thumbnail})j")
+        request.addOption("--print", "before_dl:${METADATA_PREFIX}%(.{title,uploader,thumbnail,filesize,filesize_approx})j")
         request.addOption("--no-simulate")
         request.addOption("--progress")
         request.addOption("--newline")
@@ -502,9 +512,15 @@ object YtDlpManager {
                                 uploader = metadata.optString("uploader").takeIf { it.isNotBlank() && it != "null" },
                                 thumbnailUrl = metadata.optString("thumbnail").takeIf { it.startsWith("http") },
                                 duration = null,
-                                viewCount = null
+                                viewCount = null,
+                                estimatedBytes = metadata.optLong("filesize").takeIf { it > 0 }
+                                    ?: metadata.optLong("filesize_approx").takeIf { it > 0 }
                             ))
                             prepared.complete(Unit)
+                        } else if (listOf("[ExtractAudio]", "[Merger]", "[VideoRemuxer]", "[VideoConvertor]").any { line.startsWith(it) }) {
+                            onStage(DownloadStatus.CONVERTING)
+                        } else if (listOf("[Metadata]", "[EmbedThumbnail]", "[EmbedSubtitle]", "[EmbedChapter]").any { line.startsWith(it) }) {
+                            onStage(DownloadStatus.EMBEDDING)
                         } else if (line.startsWith("[download]") && progress.isFinite() && progress in 0f..100f) {
                             prepared.complete(Unit)
                             onProgress(progress, parseSpeed(line), formatEta(etaInSeconds))
@@ -612,6 +628,6 @@ object YtDlpManager {
         }
     }
 
-    private fun parseSpeed(line: String): String = if (line.contains("at")) line.substringAfter("at").trim().split(" ").firstOrNull() ?: "0KiB/s" else "0KiB/s"
+    private fun parseSpeed(line: String): String = Regex("""\bat\s+(\S+)""").find(line)?.groupValues?.get(1).orEmpty()
     private fun formatEta(seconds: Long): String = if (seconds <= 0) "00:00" else String.format("%02d:%02d", seconds / 60, seconds % 60)
 }
