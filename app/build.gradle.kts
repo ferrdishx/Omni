@@ -1,3 +1,6 @@
+import java.io.File
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -20,9 +23,9 @@ val bundleDownloadEngine by tasks.registering {
     doLast {
         val target = binary.get().asFile
         target.parentFile.mkdirs()
-        val temporary = java.io.File(target.parentFile, "ytdlp.tmp")
+        val temporary = File(target.parentFile, "ytdlp.tmp")
         try {
-            val connection = java.net.URI(
+            val connection = URI(
                 "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp"
             ).toURL().openConnection().apply {
                 connectTimeout = 30_000
@@ -31,7 +34,7 @@ val bundleDownloadEngine by tasks.registering {
             connection.getInputStream().use { input ->
                 temporary.outputStream().use { output -> input.copyTo(output) }
             }
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val digest = MessageDigest.getInstance("SHA-256")
                 .digest(temporary.readBytes())
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
             check(digest == "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d") {
