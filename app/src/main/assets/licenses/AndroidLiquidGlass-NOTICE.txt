@@ -1,4 +1,4 @@
-LiquidBottomTabs, LiquidBottomTab, DampedDragAnimation and InteractiveHighlight
+LiquidBottomTabs, LiquidBottomTab, DampedDragAnimation InteractiveHighlight and DragGestureInspector
 Source: https://github.com/Kyant0/AndroidLiquidGlass/tree/1.0.6/catalog
 Copyright Kyant0. Apache License 2.0.
 Changes: package names adapted for Omni.
