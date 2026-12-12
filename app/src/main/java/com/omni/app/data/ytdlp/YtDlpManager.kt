@@ -9,6 +9,7 @@ import com.omni.app.data.download.AvailableFormat
 import com.omni.app.data.download.DownloadItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,6 +22,8 @@ object YtDlpManager {
 
     private const val OUTPUT_PATH_PREFIX = "OMNI_OUTPUT_PATH:"
     private val initializationMutex = Mutex()
+    @Volatile
+    private var engineCachePath: String? = null
 
     @Volatile
     var isReady = false
@@ -28,17 +31,16 @@ object YtDlpManager {
 
     private fun YoutubeDLRequest.addSearchOptions() {
         addOption("--socket-timeout", "20")
-        addOption("--no-cache-dir")
     }
 
     private fun YoutubeDLRequest.addDownloadOptions() {
         addOption("--socket-timeout", "30")
         addOption("--retries", "10")
-        addOption("--no-cache-dir")
         addOption("--force-ipv4")
 
         // Let the installed extractor select compatible YouTube clients.
         addOption("--remote-components", "ejs:github")
+        engineCachePath?.let { addOption("--cache-dir", it) }
     }
 
     suspend fun initialize(context: Context, onProgress: (Float) -> Unit = {}): Boolean =
@@ -46,11 +48,23 @@ object YtDlpManager {
             if (isReady) return@withLock true
             withContext(Dispatchers.IO) {
                 try {
+                    engineCachePath = File(context.cacheDir, "yt-dlp").absolutePath
                     FFmpeg.getInstance().init(context)
                     val engine = YoutubeDL.getInstance()
                     engine.init(context)
+                    val updatePrefs = context.getSharedPreferences("download_engine", Context.MODE_PRIVATE)
+                    val now = System.currentTimeMillis()
+                    val lastUpdate = updatePrefs.getLong("last_successful_update", 0L)
                     try {
-                        engine.updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
+                        if (now - lastUpdate >= 24 * 60 * 60 * 1000L) {
+                            val updated = withTimeoutOrNull(8_000L) {
+                                runInterruptible {
+                                    engine.updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
+                                }
+                                true
+                            } ?: false
+                            if (updated) updatePrefs.edit().putLong("last_successful_update", now).apply()
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -153,10 +167,13 @@ object YtDlpManager {
 
             val request = YoutubeDLRequest(url)
             request.addOption("--no-playlist")
-            request.addOption("--all-formats")
             request.addDownloadOptions()
 
-            val info: YtVideoInfo = runInterruptible { YoutubeDL.getInstance().getInfo(request) }
+            request.addOption("--socket-timeout", "10")
+            request.addOption("--extractor-retries", "1")
+            val info: YtVideoInfo = withTimeoutOrNull(25_000L) {
+                runInterruptible { YoutubeDL.getInstance().getInfo(request) }
+            } ?: return@withContext null
 
             val formats = info.formats?.filter {
                 it.height >= 144 && it.ext != "mhtml" &&

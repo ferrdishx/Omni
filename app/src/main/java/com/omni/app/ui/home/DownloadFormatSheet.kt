@@ -275,8 +275,8 @@ fun DownloadFormatSheet(
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
-                    if (fetchState == "done" && videoInfo != null) {
-                        val selectedFormatObj = processedFormats.find { it.label == selectedQuality }
+                    run {
+                        val selectedFormatObj = if (type == "video") processedFormats.find { it.label == selectedQuality } else null
                         val item = DownloadItem(
                             url            = url,
                             title          = videoInfo?.title ?: "Downloading…",
@@ -313,7 +313,7 @@ fun DownloadFormatSheet(
                         onDismiss()
                     }
                 },
-                enabled = fetchState == "done",
+                enabled = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 shape = RoundedCornerShape(16.dp),
                 contentPadding = PaddingValues(16.dp)
