@@ -1,149 +1,132 @@
 package com.omni.app.ui.player
 
+import android.content.Context
 import android.content.Intent
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import android.media.AudioManager
+import androidx.media3.common.*
+import androidx.media3.exoplayer.*
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import androidx.media3.exoplayer.audio.*
+import androidx.media3.session.*
+import com.omni.app.ui.player.audio.EqualizerAudioProcessor
+import com.omni.app.ui.player.audio.PcmEqualizer
+import kotlinx.coroutines.*
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class OmniPlayerService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var transitions: TransitionEngine? = null
+    private var activePlayer: ExoPlayer? = null
+    private val decks = linkedMapOf<ExoPlayer, PcmEqualizer>()
     private lateinit var queueStorage: QueueStorage
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val audioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+    private fun createDeck(equalizer: PcmEqualizer, focus: Boolean): ExoPlayer {
+        val factory =
+            object : DefaultRenderersFactory(this) {
+                    override fun buildAudioSink(
+                        context: Context,
+                        enableFloatOutput: Boolean,
+                        enableAudioTrackPlaybackParams: Boolean,
+                    ): AudioSink =
+                        DefaultAudioSink.Builder(context)
+                            .setEnableFloatOutput(false)
+                            .setAudioProcessors(arrayOf(EqualizerAudioProcessor(equalizer)))
+                            .build()
+                }
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        return ExoPlayer.Builder(this, factory)
+            .setAudioAttributes(audioAttributes, focus)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+            .also { deck ->
+                decks[deck] = equalizer
+                val session =
+                    (getSystemService(AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
+                if (session > 0) deck.audioSessionId = session
+                deck.addAnalyticsListener(
+                    object : AnalyticsListener {
+                        override fun onAudioSessionIdChanged(
+                            eventTime: AnalyticsListener.EventTime,
+                            audioSessionId: Int,
+                        ) {
+                            if (deck === activePlayer) SoundEngine.attach(audioSessionId)
+                        }
+                    }
+                )
+            }
+    }
 
     override fun onCreate() {
         super.onCreate()
-        val renderersFactory =
-            object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
-                    override fun buildAudioSink(
-                        context: android.content.Context,
-                        enableFloatOutput: Boolean,
-                        enableAudioTrackPlaybackParams: Boolean,
-                    ): androidx.media3.exoplayer.audio.AudioSink =
-                        androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                            .setEnableFloatOutput(false)
-                            .setAudioProcessors(
-                                arrayOf(
-                                    com.omni.app.ui.player.audio.EqualizerAudioProcessor(
-                                        SoundEngine.pcmEqualizer
-                                    )
-                                )
-                            )
-                            .build()
-                }
-                .setExtensionRendererMode(
-                    androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-                )
-        val player =
-            ExoPlayer.Builder(this, renderersFactory)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                        .build(),
-                    true,
-                )
-                .setHandleAudioBecomingNoisy(true)
-                .setWakeMode(C.WAKE_MODE_LOCAL)
-                .build()
-        val playbackPreferences = getSharedPreferences("omni_playback", MODE_PRIVATE)
+        TransitionSettings.initialize(this)
+        queueStorage = QueueStorage(this)
+        val player = createDeck(SoundEngine.pcmEqualizer, true)
+        activePlayer = player
+        SoundEngine.initialize(this, player, serviceScope)
+        SoundEngine.attach(player.audioSessionId)
+        val spare = createDeck(SoundEngine.createEqualizer(), false)
+        val prefs = getSharedPreferences("omni_playback", MODE_PRIVATE)
         player.playbackParameters =
             PlaybackParameters(
-                playbackPreferences.getFloat("speed", 1f).coerceIn(0.25f, 3f),
-                playbackPreferences.getFloat("pitch", 1f).coerceIn(0.5f, 2f),
+                prefs.getFloat("speed", 1f).coerceIn(0.3f, 3f),
+                prefs.getFloat("pitch", 1f).coerceIn(0.5f, 2f),
             )
-        SoundEngine.initialize(this, player, serviceScope)
-        val audioManager =
-            getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-        val sessionId = audioManager.generateAudioSessionId()
-        if (sessionId > 0) {
-            player.audioSessionId = sessionId
-            SoundEngine.attach(sessionId)
-        }
-        player.addAnalyticsListener(
-            object : AnalyticsListener {
-                override fun onAudioSessionIdChanged(
-                    eventTime: AnalyticsListener.EventTime,
-                    audioSessionId: Int,
-                ) {
-                    SoundEngine.attach(audioSessionId)
-                }
-            }
-        )
-        val tailFactory =
-            object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
-                private val equalizer = SoundEngine.createEqualizer()
-
-                override fun buildAudioSink(
-                    context: android.content.Context,
-                    enableFloatOutput: Boolean,
-                    enableAudioTrackPlaybackParams: Boolean,
-                ): androidx.media3.exoplayer.audio.AudioSink =
-                    androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                        .setEnableFloatOutput(false)
-                        .setAudioProcessors(
-                            arrayOf(com.omni.app.ui.player.audio.EqualizerAudioProcessor(equalizer))
+        decks.keys.forEach { deck ->
+            deck.addListener(
+                object : Player.Listener {
+                    override fun onEvents(p: Player, events: Player.Events) {
+                        if (deck !== activePlayer) return
+                        if (
+                            events.contains(Player.EVENT_TIMELINE_CHANGED) ||
+                                events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
                         )
-                        .build()
-            }
-        val tail =
-            ExoPlayer.Builder(this, tailFactory)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                        .build(),
-                    false,
-                )
-                .setHandleAudioBecomingNoisy(true)
-                .build()
-        transitions = TransitionEngine(this, player, tail, serviceScope)
-        queueStorage = QueueStorage(this)
-        queueStorage.restore(player)
-        player.addListener(
-            object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) {
-                    if (
-                        events.contains(Player.EVENT_TIMELINE_CHANGED) ||
-                            events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
-                    ) {
-                        queueStorage.saveQueue(player)
+                            queueStorage.saveQueue(deck)
+                        if (
+                            events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+                                events.contains(Player.EVENT_IS_PLAYING_CHANGED)
+                        )
+                            queueStorage.savePosition(deck)
                     }
-                    if (
-                        events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
-                            events.contains(Player.EVENT_IS_PLAYING_CHANGED)
-                    ) {
-                        queueStorage.savePosition(player)
-                    }
-                }
 
-                override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-                    playbackPreferences
-                        .edit()
-                        .putFloat("speed", playbackParameters.speed)
-                        .putFloat("pitch", playbackParameters.pitch)
-                        .apply()
+                    override fun onPlaybackParametersChanged(parameters: PlaybackParameters) {
+                        if (deck === activePlayer)
+                            prefs
+                                .edit()
+                                .putFloat("speed", parameters.speed)
+                                .putFloat("pitch", parameters.pitch)
+                                .apply()
+                    }
                 }
-            }
-        )
+            )
+        }
+        queueStorage.restore(player)
         mediaSession = MediaSession.Builder(this, player).build()
+        transitions =
+            TransitionEngine(
+                player,
+                spare,
+                serviceScope,
+                promote = { incoming, outgoing ->
+                    activePlayer = incoming
+                    outgoing.setAudioAttributes(audioAttributes, false)
+                    incoming.setAudioAttributes(audioAttributes, true)
+                    mediaSession?.setPlayer(incoming)
+                    SoundEngine.bindPlayer(incoming)
+                    queueStorage.saveQueue(incoming)
+                },
+                filter = { deck, type, cutoff -> decks[deck]?.setTransitionFilter(type, cutoff) },
+            )
         serviceScope.launch {
             while (isActive) {
-                delay(5_000)
-                if (player.isPlaying) queueStorage.savePosition(player)
+                delay(5000)
+                activePlayer?.let { if (it.isPlaying) queueStorage.savePosition(it) }
             }
         }
     }
@@ -152,23 +135,23 @@ class OmniPlayerService : MediaSessionService() {
         mediaSession
 
     override fun onDestroy() {
+        activePlayer?.let(queueStorage::saveQueue)
         transitions?.release()
         transitions = null
         serviceScope.cancel()
-        mediaSession?.run {
-            queueStorage.saveQueue(player)
-            SoundEngine.release()
-            player.release()
-            release()
-        }
+        SoundEngine.release()
+        mediaSession?.release()
         mediaSession = null
+        decks.keys.forEach { it.release() }
+        decks.clear()
+        activePlayer = null
         super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        mediaSession?.player?.let { player ->
-            queueStorage.savePosition(player)
-            if (!player.playWhenReady) stopSelf()
+        activePlayer?.let {
+            queueStorage.savePosition(it)
+            if (!it.playWhenReady) stopSelf()
         }
     }
 }

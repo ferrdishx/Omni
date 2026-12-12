@@ -99,7 +99,18 @@ fun OmniPlayerScreen(
     val prefs    = remember { UserPreferences(context) }
     val settingsState by prefs.preferences.collectAsState(initial = OmniPreferences())
     val settings = settingsState
-    val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
+    remember { PlayerAppearance.initialize(context); true }
+    val appearance by PlayerAppearance.state.collectAsStateWithLifecycle()
+    val playerStyle = appearance.style
+    val reduceMotion = settings.reduceAnimations || settings.lowPerfMode || !appearance.motion
+    val recordRotation = remember { Animatable(0f) }
+    LaunchedEffect(isPlaying, playerStyle, reduceMotion) {
+        if (isPlaying && playerStyle == "Vinyl" && !reduceMotion) {
+            while (true) { recordRotation.animateTo(recordRotation.value + 360f, tween(18000, easing = LinearEasing)); recordRotation.snapTo(recordRotation.value % 360f) }
+        }
+    }
+    val coverPadding by animateDpAsState(if(playerStyle=="Minimal") 48.dp else if(playerStyle=="Vinyl") 18.dp else 24.dp, if(reduceMotion) snap() else tween(320), label="coverPadding")
+    val coverCorner by animateDpAsState(if(playerStyle=="Vinyl") 400.dp else if(playerStyle=="Minimal") 8.dp else 24.dp, if(reduceMotion) snap() else tween(320), label="coverShape")
     val showDetailedInfo = settings.showDetailedInfo
 
     val isDark = when (settings.themeMode) {
@@ -185,7 +196,7 @@ fun OmniPlayerScreen(
             .fillMaxSize()
             .background(if (isDark) Color.Black else Color.White)
     ) {
-        if (!settings.lowPerfMode) {
+        if (!settings.lowPerfMode && playerStyle != "Minimal") {
             AsyncImage(
                 model = artworkUri,
                 contentDescription = null,
@@ -213,9 +224,12 @@ fun OmniPlayerScreen(
                 )
         )
 
+        if(!isVideo && playerStyle == "Glass") AmbientPlayerLight(animDominant,isPlaying,reduceMotion,Modifier.fillMaxSize())
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(if(playerStyle=="Glass" && !isVideo) Color.White.copy(alpha=0.045f) else Color.Transparent)
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
@@ -272,12 +286,12 @@ fun OmniPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(if (isVideo && videoAspectRatio > 0f) videoAspectRatio else 1f)
-                    .padding(if (isVideo && videoAspectRatio > 1.2f) 0.dp else 24.dp)
+                    .padding(if (isVideo && videoAspectRatio > 1.2f) 0.dp else if(isVideo) 24.dp else coverPadding)
                     .graphicsLayer {
                         scaleX = artScale
                         scaleY = artScale
                         translationX = artworkOffset
-                        rotationZ = if (reduceMotion) 0f else artworkOffset / with(density) { 90.dp.toPx() } * 1.8f
+                        rotationZ = (if (reduceMotion) 0f else artworkOffset / with(density) { 90.dp.toPx() } * 1.8f) + (if(playerStyle=="Vinyl" && !isVideo) recordRotation.value else 0f)
                     }
                     .then(if (!isVideo) Modifier.pointerInput(Unit) {
                         val threshold = with(density) { 60.dp.toPx() }
@@ -296,7 +310,7 @@ fun OmniPlayerScreen(
                             }
                         )
                     } else Modifier)
-                    .clip(RoundedCornerShape(if (isVideo && videoAspectRatio > 1.2f) 0.dp else 20.dp))
+                    .clip(RoundedCornerShape(if (isVideo && videoAspectRatio > 1.2f) 0.dp else if(isVideo) 20.dp else coverCorner))
                     .background(Color(0xFF1A1A1A))
                     .clickable { if (isVideo) isFullscreen = true }
             ) {
@@ -320,12 +334,15 @@ fun OmniPlayerScreen(
                         animationSpec = tween(if (reduceMotion) 0 else 300),
                         label = "artworkTransition"
                     ) { targetUri ->
-                        AsyncImage(
-                            model = targetUri,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
+                        Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
+                            if(playerStyle=="Vinyl") RecordGrooves()
+                            AsyncImage(
+                                model=targetUri,
+                                contentDescription=null,
+                                modifier=Modifier.fillMaxSize(if(playerStyle=="Vinyl") 0.60f else 1f).clip(if(playerStyle=="Vinyl") CircleShape else RoundedCornerShape(0.dp)),
+                                contentScale=ContentScale.Crop,
+                            )
+                        }
                     }
                 }
             }

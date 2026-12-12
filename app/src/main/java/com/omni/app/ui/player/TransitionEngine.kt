@@ -1,55 +1,63 @@
 package com.omni.app.ui.player
 
-import android.content.Context
+import android.os.SystemClock
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
-import com.omni.app.ui.player.audio.MusicAnalyzer
 import com.omni.app.ui.player.audio.TransitionMath
-import kotlin.math.abs
 import kotlinx.coroutines.*
 
-/** Keeps MediaSession on the main player; the tail deck only overlaps the outgoing song. */
+/** Prepares the incoming deck. Never seeks or reconstructs the audible outgoing deck. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class TransitionEngine(
-    private val context: Context,
-    private val main: ExoPlayer,
-    private val tail: ExoPlayer,
-    private val scope: CoroutineScope,
+    initial: ExoPlayer,
+    spare: ExoPlayer,
+    scope: CoroutineScope,
+    private val promote: (ExoPlayer, ExoPlayer) -> Unit,
+    private val filter: (ExoPlayer, Int, Float) -> Unit,
 ) {
-    private val analyzer = MusicAnalyzer(context)
-    private var analysisJob: Job? = null
-    private var outgoing: MusicAnalyzer.Analysis? = null
-    private var incoming: MusicAnalyzer.Analysis? = null
-    private var pair = ""
-    private var warmedId: String? = null
-    private var targetId: String? = null
-    private var fadeMs = 0L
-    private var fadePosition = 0L
-    private var fading = false
-    private var internalSeek = false
-    private val listener =
-        object : Player.Listener {
-            override fun onPositionDiscontinuity(
-                oldPosition: Player.PositionInfo,
-                newPosition: Player.PositionInfo,
-                reason: Int,
-            ) {
-                if (!internalSeek) reset()
-            }
+    private val decks = listOf(initial, spare)
+    private var active = initial
+    private var standby = spare
+    private var outgoing: ExoPlayer? = null
+    private var revision = 0L
+    private var preparedKey = ""
+    private var durationMs = 0L
+    private var elapsedMs = 0L
+    private var lastTick = SystemClock.elapsedRealtime()
+    private var fadeSettings = TransitionSettings.State()
+    private var previewRequest = TransitionSettings.previewRequest.value
+    private var pausedInternally = false
+    private val listeners =
+        decks.associateWith { deck ->
+            object : Player.Listener {
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    if (deck === active && !pausedInternally) cancel()
+                }
 
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (!playWhenReady) reset()
-            }
+                override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                    if (deck === active) {
+                        revision++
+                        if (outgoing == null) clearStandby()
+                    }
+                }
 
-            override fun onPlayerError(error: PlaybackException) {
-                reset()
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (deck === active && !playWhenReady) cancel()
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    if (deck === active) cancel()
+                }
             }
         }
     private val job: Job
 
     init {
-        TransitionSettings.initialize(context)
-        main.addListener(listener)
+        listeners.forEach { (deck, listener) -> deck.addListener(listener) }
         job =
             scope.launch {
                 while (isActive) {
@@ -58,153 +66,178 @@ class TransitionEngine(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        reset()
-                        TransitionSettings.status.value = "Transition unavailable for this track"
+                        cancel()
+                        TransitionSettings.status.value = "Transition unavailable for this queue"
                     }
-                    delay(40)
+                    delay(20)
                 }
             }
     }
 
     private fun audio(item: MediaItem?) =
-        item?.mediaMetadata?.mediaType != MediaMetadata.MEDIA_TYPE_VIDEO && item != null
+        item != null && item.mediaMetadata.mediaType != MediaMetadata.MEDIA_TYPE_VIDEO
 
-    private fun reset() {
-        tail.stop()
-        tail.clearMediaItems()
-        tail.volume = 0f
-        main.volume = 1f
-        warmedId = null
-        targetId = null
-        fading = false
-        fadeMs = 0
+    private fun clearStandby() {
+        if (outgoing != null) return
+        preparedKey = ""
+        standby.stop()
+        standby.clearMediaItems()
+        standby.volume = 0f
+        filter(standby, 0, 20000f)
+    }
+
+    private fun cancel() {
+        outgoing?.let { old ->
+            old.volume = 0f
+            old.stop()
+            old.clearMediaItems()
+            filter(old, 0, 20000f)
+        }
+        outgoing = null
+        active.volume = 1f
+        filter(active, 0, 20000f)
+        TransitionSettings.progress.value = null
+        clearStandby()
     }
 
     private fun tick() {
+        val now = SystemClock.elapsedRealtime()
+        val delta = (now - lastTick).coerceIn(0, 100)
+        lastTick = now
         val settings = TransitionSettings.state.value
+        val next = active.nextMediaItemIndex
+        val nextAudio = next != C.INDEX_UNSET && audio(active.getMediaItemAt(next))
+        TransitionSettings.canPreview.value =
+            audio(active.currentMediaItem) &&
+                nextAudio &&
+                active.duration > 4000 &&
+                active.repeatMode != Player.REPEAT_MODE_ONE
+        if (previewRequest != TransitionSettings.previewRequest.value) {
+            previewRequest = TransitionSettings.previewRequest.value
+            if (TransitionSettings.canPreview.value) {
+                cancel()
+                active.seekTo((active.duration - settings.seconds * 1000L - 4000).coerceAtLeast(0))
+                active.play()
+            }
+        }
         if (
             settings.mode == "Off" ||
-                main.repeatMode == Player.REPEAT_MODE_ONE ||
-                !audio(main.currentMediaItem)
+                !audio(active.currentMediaItem) ||
+                active.repeatMode == Player.REPEAT_MODE_ONE
         ) {
-            if (warmedId != null || fading) reset()
+            if (preparedKey.isNotEmpty() || outgoing != null) cancel()
             TransitionSettings.status.value =
-                if (settings.mode == "Off") "Transitions off" else "Waiting for an audio queue"
+                if (settings.mode == "Off") "Crossfade off"
+                else "Crossfade waits for an audio queue"
             return
         }
         if (
-            !main.playWhenReady ||
-                main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            !active.playWhenReady ||
+                active.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
         ) {
-            if (warmedId != null || fading) reset()
+            if (preparedKey.isNotEmpty() || outgoing != null) cancel()
             return
         }
-        if (warmedId != null && tail.playbackParameters != main.playbackParameters)
-            tail.playbackParameters = main.playbackParameters
-        if (fading) {
-            if (main.currentMediaItem?.mediaId != targetId || tail.playerError != null) {
-                reset()
-                return
-            }
-            if (main.isPlaying) {
-                val progress =
-                    (main.currentPosition - fadePosition).toFloat() / fadeMs.coerceAtLeast(1)
-                val gains = TransitionMath.gains(progress, settings.equalPower)
-                tail.volume = gains[0]
-                main.volume = gains[1]
-                if (progress >= 1 || tail.playbackState == Player.STATE_ENDED) {
-                    reset()
-                    TransitionSettings.status.value = "Transition completed"
-                }
-            }
-            return
-        }
-        if (!main.isPlaying || main.duration == C.TIME_UNSET || main.duration < 8000) return
-        val next = main.nextMediaItemIndex
-        if (next == C.INDEX_UNSET || !audio(main.getMediaItemAt(next))) {
-            if (warmedId != null) reset()
-            return
-        }
-        val current = main.currentMediaItem!!
-        val nextItem = main.getMediaItemAt(next)
-        val key =
-            "${settings.mode}|${current.localConfiguration?.uri}|${nextItem.localConfiguration?.uri}"
-        if (pair != key) {
-            pair = key
-            outgoing = null
-            incoming = null
-            analysisJob?.cancel()
-            if (settings.mode == "AutoMix")
-                analysisJob =
-                    scope.launch {
-                        TransitionSettings.status.value = "Analyzing tempo, intro and outro"
-                        val first = current.localConfiguration?.uri?.let { analyzer.analyze(it) }
-                        val second = nextItem.localConfiguration?.uri?.let { analyzer.analyze(it) }
-                        if (pair == key) {
-                            outgoing = first
-                            incoming = second
-                            TransitionSettings.status.value =
-                                if (first == null || second == null)
-                                    "Analysis unavailable · using crossfade"
-                                else if (first.bpm >= 60)
-                                    "AutoMix ready · tempo estimate ${first.bpm.toInt()} BPM"
-                                else "AutoMix ready · tempo uncertain"
-                        }
-                    }
-        }
-        val requested = settings.seconds * 1000L
-        val duration =
-            (if (settings.mode == "AutoMix" && outgoing != null && incoming != null)
-                    TransitionMath.autoDuration(
-                        outgoing!!.bpm,
-                        outgoing!!.tailRms,
-                        incoming!!.headRms,
-                        requested,
+        outgoing?.let { old ->
+            if (old.playbackParameters != active.playbackParameters)
+                old.playbackParameters = active.playbackParameters
+            if (active.isPlaying) elapsedMs += delta
+            val progress = (elapsedMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val gains = TransitionMath.envelope(progress, fadeSettings.curve, fadeSettings.midpoint)
+            old.volume = gains[0]
+            active.volume = gains[1]
+            when (fadeSettings.filter) {
+                "Low-pass out" -> filter(old, 1, TransitionMath.cutoff(progress, false))
+                "High-pass in" ->
+                    filter(
+                        active,
+                        if (progress > 0.98f) 0 else 2,
+                        TransitionMath.cutoff(progress, true),
                     )
-                else requested)
-                .coerceAtMost(main.duration / 3)
-        val remaining = main.duration - main.currentPosition
-        if (remaining <= duration + 4000 && warmedId != current.mediaId) {
-            reset()
-            warmedId = current.mediaId
-            tail.playbackParameters = main.playbackParameters
-            tail.setMediaItem(current, main.currentPosition)
-            tail.volume = 0f
-            tail.prepare()
-            tail.play()
+            }
+            TransitionSettings.progress.value = progress
+            if (progress >= 1 || old.playbackState == Player.STATE_ENDED || !old.playWhenReady) {
+                cancel()
+                TransitionSettings.status.value = "Transition completed"
+            }
+            return
         }
         if (
-            warmedId == current.mediaId &&
-                remaining <= duration &&
-                tail.playbackState == Player.STATE_READY
+            !active.isPlaying ||
+                !nextAudio ||
+                active.duration == C.TIME_UNSET ||
+                active.duration < 4000
         ) {
-            if (abs(tail.currentPosition - main.currentPosition) > 250) {
-                tail.seekTo(main.currentPosition)
-                return
-            }
-            analysisJob?.cancel()
-            fadeMs = remaining.coerceAtMost(duration).coerceAtLeast(250)
-            fadePosition = if (settings.mode == "AutoMix") incoming?.introMs ?: 0 else 0
-            targetId = nextItem.mediaId
-            fading = true
-            tail.volume = 1f
-            main.volume = 0f
-            internalSeek = true
-            try {
-                main.seekTo(next, fadePosition)
-            } finally {
-                internalSeek = false
-            }
-            TransitionSettings.status.value =
-                if (settings.mode == "AutoMix") "AutoMix transition" else "Crossfading"
+            if (preparedKey.isNotEmpty()) clearStandby()
+            return
         }
+        TransitionSettings.pair.value =
+            active.mediaMetadata.title?.toString().orEmpty() to
+                active.getMediaItemAt(next).mediaMetadata.title?.toString().orEmpty()
+        val rate = active.playbackParameters.speed.coerceAtLeast(0.3f)
+        val requested =
+            (settings.seconds * 1000L).coerceAtMost((active.duration / 3 / rate).toLong())
+        val remaining = ((active.duration - active.currentPosition) / rate).toLong()
+        if (remaining > requested + 10000) return
+        val key = "$revision:${active.currentMediaItemIndex}:$next"
+        if (preparedKey != key) {
+            clearStandby()
+            preparedKey = key
+            standby.playbackParameters = active.playbackParameters
+            standby.skipSilenceEnabled = active.skipSilenceEnabled
+            standby.pauseAtEndOfMediaItems = false
+            standby.repeatMode = active.repeatMode
+            standby.shuffleModeEnabled = active.shuffleModeEnabled
+            standby.setMediaItems(
+                (0 until active.mediaItemCount).map { active.getMediaItemAt(it) },
+                next,
+                0L,
+            )
+            standby.volume = 0f
+            standby.prepare()
+            TransitionSettings.pair.value =
+                (active.mediaMetadata.title?.toString().orEmpty() to
+                    standby.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty())
+            TransitionSettings.status.value = "Preparing next track"
+        }
+        if (standby.playbackParameters != active.playbackParameters)
+            standby.playbackParameters = active.playbackParameters
+        if (
+            remaining > requested ||
+                standby.playbackState != Player.STATE_READY ||
+                standby.playerError != null
+        )
+            return
+        val old = active
+        val incoming = standby
+        val incomingLimit =
+            if (incoming.duration > 0 && incoming.duration != C.TIME_UNSET)
+                (incoming.duration / 2 / rate).toLong()
+            else requested
+        durationMs = minOf(requested, remaining, incomingLimit).coerceAtLeast(100)
+        fadeSettings = settings
+        elapsedMs = 0
+        lastTick = now
+        old.pauseAtEndOfMediaItems = true
+        old.volume = 1f
+        incoming.volume = 0f
+        pausedInternally = true
+        try {
+            active = incoming
+            standby = old
+            outgoing = old
+            incoming.play()
+            promote(incoming, old)
+        } finally {
+            pausedInternally = false
+        }
+        TransitionSettings.progress.value = 0f
+        TransitionSettings.status.value = "Crossfading"
     }
 
     fun release() {
         job.cancel()
-        analysisJob?.cancel()
-        main.removeListener(listener)
-        reset()
-        tail.release()
+        cancel()
+        listeners.forEach { (deck, listener) -> deck.removeListener(listener) }
     }
 }

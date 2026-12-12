@@ -213,6 +213,12 @@ object SoundEngine {
         player?.skipSilenceEnabled = value
     }
 
+    fun bindPlayer(playback: ExoPlayer) {
+        player = playback
+        playback.skipSilenceEnabled = mutableState.value.skipSilence
+        attach(playback.audioSessionId)
+    }
+
     fun startSleepTimer(minutes: Int) {
         stopSleepTimer()
         if (minutes <= 0) return

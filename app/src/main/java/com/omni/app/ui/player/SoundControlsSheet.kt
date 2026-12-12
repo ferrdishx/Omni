@@ -79,7 +79,8 @@ fun SoundControlsSheet(
                                         "10-band audio processing · Edits apply immediately"
                                     else "Effects bypassed · Adjust settings, then enable"
                                 "Playback" -> "Speed, pitch and sleep timer"
-                                "Transitions" -> "Overlap and automatic audio analysis"
+                                "Transitions" -> "Crossfade curves and temporary filters"
+                                "Appearance" -> "Player layouts and motion"
                                 else -> "Phone and SD card music folders"
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -91,16 +92,18 @@ fun SoundControlsSheet(
             item {
                 ScrollableTabRow(
                     selectedTabIndex =
-                        listOf("Equalizer", "Playback", "Transitions", "Folders").indexOf(section),
+                        listOf("Equalizer", "Playback", "Transitions", "Appearance", "Folders")
+                            .indexOf(section),
                     edgePadding = 0.dp,
                 ) {
-                    listOf("Equalizer", "Playback", "Transitions", "Folders").forEach { label ->
-                        Tab(
-                            selected = section == label,
-                            onClick = { section = label },
-                            text = { Text(label) },
-                        )
-                    }
+                    listOf("Equalizer", "Playback", "Transitions", "Appearance", "Folders")
+                        .forEach { label ->
+                            Tab(
+                                selected = section == label,
+                                onClick = { section = label },
+                                text = { Text(label) },
+                            )
+                        }
                 }
             }
             if (section == "Equalizer") {
@@ -236,6 +239,7 @@ fun SoundControlsSheet(
                 }
             }
             if (section == "Transitions") item { TransitionsPanel() }
+            if (section == "Appearance") item { AppearancePanel() }
             if (section == "Folders") item { com.omni.app.ui.library.FoldersPanel() }
         }
     }

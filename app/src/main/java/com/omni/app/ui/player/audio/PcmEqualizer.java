@@ -19,6 +19,16 @@ public final class PcmEqualizer {
     }
     private volatile Settings settings = new Settings(false, new int[10], 0, 0, 0);
     private Settings applied;
+    private static final class Filter {
+        final int type; final float hz;
+        Filter(int type,float hz) { this.type=type; this.hz=hz; }
+    }
+    private volatile Filter transitionFilter = new Filter(0,20000);
+    private Filter appliedFilter;
+    private final double[] filterCoefficients = {1,0,0,0,0};
+    private double[] filterZ1 = new double[0], filterZ2 = new double[0];
+    public void setTransitionFilter(int type,float cutoffHz) { transitionFilter=new Filter(type,cutoffHz); }
+
     private final double[][] coefficients = new double[10][5];
     private double[][] z1 = new double[0][0], z2 = new double[0][0];
     private int sampleRate, channels;
@@ -32,16 +42,18 @@ public final class PcmEqualizer {
         channels = channelCount;
         z1 = new double[channels][10];
         z2 = new double[channels][10];
-        applied = null;
+        applied = null; appliedFilter=null;
+        filterZ1 = new double[channels]; filterZ2 = new double[channels];
         volume = settings.volume;
     }
     public void reset() {
+        Arrays.fill(filterZ1,0); Arrays.fill(filterZ2,0);
         for (double[] row : z1) Arrays.fill(row, 0);
         for (double[] row : z2) Arrays.fill(row, 0);
     }
     public void beginBuffer() {
         Settings next = settings;
-        if (next == applied) return;
+        if (next != applied) {
         for (int i = 0; i < 10; i++) {
             double[] c = coefficients[i];
             coefficients(c, CENTERS[i], next.gains[i], sampleRate);
@@ -50,6 +62,22 @@ public final class PcmEqualizer {
             }
         }
         applied = next;
+        }
+        Filter filter = transitionFilter;
+        if (filter != appliedFilter) {
+            double[] c = filterCoefficients;
+            if(filter.type==0) {
+                c[0]=1; c[1]=c[2]=c[3]=c[4]=0;
+                Arrays.fill(filterZ1,0); Arrays.fill(filterZ2,0);
+            } else {
+                double hz=Math.max(10,Math.min(filter.hz,sampleRate*0.45));
+                double w=2*Math.PI*hz/sampleRate, cos=Math.cos(w), alpha=Math.sin(w)/Math.sqrt(2), a0=1+alpha;
+                double b=filter.type==1 ? 1-cos : 1+cos;
+                c[0]=b/2/a0; c[1]=(filter.type==1 ? b : -b)/a0; c[2]=c[0];
+                c[3]=-2*cos/a0; c[4]=(1-alpha)/a0;
+            }
+            appliedFilter=filter;
+        }
     }
     private static void coefficients(double[] c, int center, double gain, int rate) {
         if (center >= rate * 0.45 || gain == 0) {
@@ -93,6 +121,11 @@ public final class PcmEqualizer {
             z2[channel][i] = c[2] * x - c[4] * y;
             x = y;
         }
+        double[] f = filterCoefficients;
+        double filtered = f[0]*x + filterZ1[channel];
+        filterZ1[channel]=f[1]*x-f[3]*filtered+filterZ2[channel];
+        filterZ2[channel]=f[2]*x-f[4]*filtered;
+        x=filtered;
         // Smooth volume changes over roughly 5 ms; saturate rather than wrap integer PCM.
         volume += (applied.volume - volume) / Math.max(1, sampleRate * channels * 0.005);
         return (short) Math.max(-32768, Math.min(32767, Math.round(x * volume * 32768)));
