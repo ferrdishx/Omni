@@ -1,6 +1,11 @@
 package com.omni.app.data.ytdlp
 
 import android.content.Context
+import android.net.Uri
+import android.util.LruCache
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import com.omni.app.R
 import java.security.MessageDigest
 import com.yausername.ffmpeg.FFmpeg
@@ -30,6 +35,7 @@ object YtDlpManager {
     private const val METADATA_PREFIX = "OMNI_METADATA:"
     private const val OUTPUT_PATH_PREFIX = "OMNI_OUTPUT_PATH:"
     private val initializationMutex = Mutex()
+    private val previewCache = LruCache<String, VideoInfo>(32)
     @Volatile
     private var engineCachePath: String? = null
 
@@ -133,6 +139,46 @@ object YtDlpManager {
         val uploader: String?,
         val availableFormats: List<AvailableFormat> = emptyList()
     )
+
+    suspend fun fetchMediaPreview(url: String, context: Context): VideoInfo? =
+        withContext(Dispatchers.IO) {
+            previewCache.get(url)?.let { return@withContext it }
+            val host = Uri.parse(url).host?.lowercase().orEmpty()
+            val isYouTube = host == "youtu.be" || host == "youtube.com" ||
+                host.endsWith(".youtube.com") || host == "youtube-nocookie.com" ||
+                host.endsWith(".youtube-nocookie.com")
+            if (!isYouTube) return@withContext fetchVideoInfoWithFormats(url, context)
+            try {
+                withTimeoutOrNull(8_000L) {
+                    runInterruptible {
+                        val encodedUrl = URLEncoder.encode(url, "UTF-8")
+                        val connection = URL("https://www.youtube.com/oembed?format=json&url=$encodedUrl")
+                            .openConnection() as HttpURLConnection
+                        connection.connectTimeout = 4_000
+                        connection.readTimeout = 4_000
+                        try {
+                            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@runInterruptible null
+                            val json = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+                            val title = json.optString("title").takeIf { it.isNotBlank() }
+                                ?: return@runInterruptible null
+                            VideoInfo(
+                                title = title,
+                                uploader = json.optString("author_name").takeIf { it.isNotBlank() },
+                                thumbnailUrl = json.optString("thumbnail_url").takeIf { it.startsWith("https://") },
+                                duration = null,
+                                viewCount = null
+                            ).also { previewCache.put(url, it) }
+                        } finally {
+                            connection.disconnect()
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
 
     data class SearchResult(
         val id: String,
@@ -381,7 +427,10 @@ object YtDlpManager {
 
             request.addOption("-o", "${outputDir.absolutePath}/${item.outputTemplate}")
 
-            Result.success(executeDownload(request, onProgress, onMetadata))
+            Result.success(executeDownload(request, onProgress) { info ->
+                previewCache.put(item.url, info)
+                onMetadata(info)
+            })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -419,7 +468,10 @@ object YtDlpManager {
 
             request.addOption("-o", "${outputDir.absolutePath}/${item.outputTemplate}")
 
-            Result.success(executeDownload(request, onProgress, onMetadata))
+            Result.success(executeDownload(request, onProgress) { info ->
+                previewCache.put(item.url, info)
+                onMetadata(info)
+            })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
