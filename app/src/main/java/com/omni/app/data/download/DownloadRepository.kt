@@ -127,7 +127,7 @@ class DownloadRepository(private val context: Context) {
                     "Could not create the download folder"
                 }
 
-                updateActive(item.id) { copy(status = DownloadStatus.DOWNLOADING, progress = 0f) }
+                updateActive(item.id) { copy(status = DownloadStatus.FETCHING_INFO, progress = 0f) }
                 var lastNotifiedPercent = -1
                 val onProgress: (Float, String, String) -> Unit = { progress, speed, eta ->
                     synchronized(queueLock) {
@@ -143,16 +143,33 @@ class DownloadRepository(private val context: Context) {
                     }
                 }
 
+                val onMetadata: (YtDlpManager.VideoInfo) -> Unit = { info ->
+                    synchronized(queueLock) {
+                        if (isActive) {
+                            update(item.id) {
+                                copy(
+                                    title = info.title ?: title,
+                                    author = info.uploader ?: author,
+                                    thumbnailUrl = info.thumbnailUrl ?: thumbnailUrl
+                                )
+                            }
+                        }
+                    }
+                }
                 val file = if (isAudio) {
-                    YtDlpManager.downloadAudio(item, outputDir, onProgress)
+                    YtDlpManager.downloadAudio(item, outputDir, onProgress, onMetadata)
                 } else {
                     val maxHeight = heightInPixels.find(item.quality)?.groupValues?.get(1)?.toIntOrNull()
-                    YtDlpManager.downloadVideo(item, outputDir, maxHeight, onProgress)
+                    YtDlpManager.downloadVideo(item, outputDir, maxHeight, onProgress, onMetadata)
                 }.getOrThrow()
 
+                val resolvedItem = _downloads.value.firstOrNull { it.id == item.id } ?: item
+                val resolvedTitle = resolvedItem.title.takeUnless {
+                    it.isBlank() || it == "Downloading…" || it == "Fetching..."
+                } ?: file.nameWithoutExtension
                 val thumbnail = if (isAudio) {
                     val thumbFile = File(omniDir, ".thumbaudio/${file.nameWithoutExtension}.jpg")
-                    downloadThumbnail(item.thumbnailUrl, thumbFile) ?: item.thumbnailUrl
+                    downloadThumbnail(resolvedItem.thumbnailUrl, thumbFile) ?: resolvedItem.thumbnailUrl
                 } else {
                     file.absolutePath
                 }
@@ -166,11 +183,11 @@ class DownloadRepository(private val context: Context) {
 
                 val media = DownloadedMedia(
                     id = item.id,
-                    title = item.title.ifBlank { file.nameWithoutExtension },
+                    title = resolvedTitle,
                     filePath = file.absolutePath,
                     thumbnailUrl = thumbnail,
                     isAudio = isAudio,
-                    author = item.author,
+                    author = resolvedItem.author,
                     format = file.extension.ifBlank { item.format },
                     timestamp = System.currentTimeMillis()
                 )

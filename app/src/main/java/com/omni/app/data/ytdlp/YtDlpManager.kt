@@ -11,6 +11,9 @@ import com.omni.app.data.download.AvailableFormat
 import com.omni.app.data.download.DownloadItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +27,7 @@ object YtDlpManager {
 
     private const val BUNDLED_ENGINE_VERSION = "2026.12.06"
     private const val BUNDLED_ENGINE_SHA256 = "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d"
+    private const val METADATA_PREFIX = "OMNI_METADATA:"
     private const val OUTPUT_PATH_PREFIX = "OMNI_OUTPUT_PATH:"
     private val initializationMutex = Mutex()
     @Volatile
@@ -344,7 +348,8 @@ object YtDlpManager {
         item: DownloadItem,
         outputDir: File,
         maxHeight: Int?,
-        onProgress: (Float, String, String) -> Unit = { _, _, _ -> }
+        onProgress: (Float, String, String) -> Unit = { _, _, _ -> },
+        onMetadata: (VideoInfo) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
 
@@ -376,7 +381,7 @@ object YtDlpManager {
 
             request.addOption("-o", "${outputDir.absolutePath}/${item.outputTemplate}")
 
-            Result.success(executeDownload(request, onProgress))
+            Result.success(executeDownload(request, onProgress, onMetadata))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -387,7 +392,8 @@ object YtDlpManager {
     suspend fun downloadAudio(
         item: DownloadItem,
         outputDir: File,
-        onProgress: (Float, String, String) -> Unit = { _, _, _ -> }
+        onProgress: (Float, String, String) -> Unit = { _, _, _ -> },
+        onMetadata: (VideoInfo) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
 
@@ -413,7 +419,7 @@ object YtDlpManager {
 
             request.addOption("-o", "${outputDir.absolutePath}/${item.outputTemplate}")
 
-            Result.success(executeDownload(request, onProgress))
+            Result.success(executeDownload(request, onProgress, onMetadata))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -423,17 +429,44 @@ object YtDlpManager {
 
     private suspend fun executeDownload(
         request: YoutubeDLRequest,
-        onProgress: (Float, String, String) -> Unit
+        onProgress: (Float, String, String) -> Unit,
+        onMetadata: (VideoInfo) -> Unit
     ): File {
         request.addOption("--print", "after_move:${OUTPUT_PATH_PREFIX}%(filepath)j")
+        request.addOption("--print", "before_dl:${METADATA_PREFIX}%(.{title,uploader,thumbnail})j")
         request.addOption("--no-simulate")
         request.addOption("--progress")
-        val response = runInterruptible {
-            YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, line ->
-                if (progress.isFinite() && progress in 0f..100f) {
-                    onProgress(progress, parseSpeed(line), formatEta(etaInSeconds))
+        request.addOption("--newline")
+        request.addOption("--no-quiet")
+        val response = coroutineScope {
+            val prepared = CompletableDeferred<Unit>()
+            val execution = async {
+                runInterruptible {
+                    YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, line ->
+                        if (line.startsWith(METADATA_PREFIX)) {
+                            val metadata = JSONObject(line.removePrefix(METADATA_PREFIX))
+                            onMetadata(VideoInfo(
+                                title = metadata.optString("title").takeIf { it.isNotBlank() && it != "null" },
+                                uploader = metadata.optString("uploader").takeIf { it.isNotBlank() && it != "null" },
+                                thumbnailUrl = metadata.optString("thumbnail").takeIf { it.startsWith("http") },
+                                duration = null,
+                                viewCount = null
+                            ))
+                            prepared.complete(Unit)
+                        } else if (line.startsWith("[download]") && progress.isFinite() && progress in 0f..100f) {
+                            prepared.complete(Unit)
+                            onProgress(progress, parseSpeed(line), formatEta(etaInSeconds))
+                        }
+                    }
                 }
             }
+            execution.invokeOnCompletion { cause ->
+                if (cause == null) prepared.complete(Unit) else prepared.completeExceptionally(cause)
+            }
+            check(withTimeoutOrNull(60_000L) { prepared.await(); true } == true) {
+                "Video preparation timed out. Please retry or check your connection."
+            }
+            execution.await()
         }
 
         val encodedPath = response.out.lineSequence()
