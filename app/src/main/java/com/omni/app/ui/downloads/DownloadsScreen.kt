@@ -7,6 +7,9 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -241,6 +244,26 @@ private fun ActiveDownloadItem(
     val dimensions = LocalOmniDimensions.current
     val isCompact = settings.uiStyle == "Compact"
 
+    var showErrorDetails by remember(item.id) { mutableStateOf(false) }
+    if (showErrorDetails) {
+        AlertDialog(
+            onDismissRequest = { showErrorDetails = false },
+            title = { Text("Download details") },
+            text = {
+                SelectionContainer {
+                    Text(
+                        item.errorDetails ?: item.errorMessage.orEmpty(),
+                        modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showErrorDetails = false }) { Text("Close") }
+            }
+        )
+    }
+
     val canRetry = item.status == DownloadStatus.FAILED || item.status == DownloadStatus.CANCELLED
     val statusLabel = when (item.status) {
         DownloadStatus.QUEUED -> "Queued"
@@ -333,6 +356,7 @@ private fun ActiveDownloadItem(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
+                    TextButton(onClick = { showErrorDetails = true }) { Text("Details") }
                 }
             }
             if (canRetry) {

@@ -211,7 +211,7 @@ class DownloadRepository(private val context: Context) {
                         val message = details.lineSequence()
                             .filter { it.trimStart().startsWith("ERROR:") }
                             .lastOrNull()?.trim() ?: details.ifBlank { "Download failed. Please try again." }
-                        update(item.id) { copy(status = DownloadStatus.FAILED, errorMessage = message) }
+                        update(item.id) { copy(status = DownloadStatus.FAILED, errorMessage = message, errorDetails = details) }
                         notificationHelper.showFailedNotification(item.id, item.title, message)
                     }
                 }
@@ -264,7 +264,7 @@ class DownloadRepository(private val context: Context) {
                     it.id == id && (it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELLED)
                 }
             ) return
-            update(id) { copy(status = DownloadStatus.QUEUED, progress = 0f, speed = "", eta = "", errorMessage = null) }
+            update(id) { copy(status = DownloadStatus.QUEUED, progress = 0f, speed = "", eta = "", errorMessage = null, errorDetails = null) }
         }
         processQueue()
     }

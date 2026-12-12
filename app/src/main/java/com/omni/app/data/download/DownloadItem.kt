@@ -86,6 +86,7 @@ data class DownloadItem(
     val speed: String = "",
     val eta: String = "",
     val errorMessage: String? = null,
+    val errorDetails: String? = null,
     val fileSize: String = "",
     val batchId: String? = null,
     val addedAt: Long = System.currentTimeMillis()
