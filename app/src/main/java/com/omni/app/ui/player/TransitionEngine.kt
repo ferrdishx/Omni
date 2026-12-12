@@ -146,7 +146,9 @@ class TransitionEngine(
                             TransitionSettings.status.value =
                                 if (first == null || second == null)
                                     "Analysis unavailable · using crossfade"
-                                else "AutoMix ready · tempo estimate ${first.bpm.toInt()} BPM"
+                                else if (first.bpm >= 60)
+                                    "AutoMix ready · tempo estimate ${first.bpm.toInt()} BPM"
+                                else "AutoMix ready · tempo uncertain"
                         }
                     }
         }
@@ -180,6 +182,7 @@ class TransitionEngine(
                 tail.seekTo(main.currentPosition)
                 return
             }
+            analysisJob?.cancel()
             fadeMs = remaining.coerceAtMost(duration).coerceAtLeast(250)
             fadePosition = if (settings.mode == "AutoMix") incoming?.introMs ?: 0 else 0
             targetId = nextItem.mediaId

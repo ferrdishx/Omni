@@ -48,6 +48,8 @@ val bundleDownloadEngine by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(bundleDownloadEngine) }
 
+val previewKeystore = providers.gradleProperty("omni.previewKeystore").orNull
+
 android {
     sourceSets.getByName("main").res.srcDir(engineResources)
     namespace = "com.omni.app"
@@ -71,11 +73,15 @@ android {
         }
     }
 
+    if (previewKeystore != null) {
+        signingConfigs.getByName("debug").storeFile = file(previewKeystore)
+    }
+
     buildTypes {
         debug {
-            applicationIdSuffix = ".audiopreview"
+            applicationIdSuffix = if (previewKeystore != null) ".preview" else ".ci"
             versionNameSuffix = "-preview"
-            manifestPlaceholders["omniAppLabel"] = "Omni Audio Preview"
+            manifestPlaceholders["omniAppLabel"] = if (previewKeystore != null) "Omni Preview" else "Omni CI Preview"
         }
         release {
             isMinifyEnabled = true

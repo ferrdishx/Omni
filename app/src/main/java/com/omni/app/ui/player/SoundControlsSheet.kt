@@ -73,8 +73,15 @@ fun SoundControlsSheet(
                     Column(Modifier.weight(1f)) {
                         Text("Player controls", style = MaterialTheme.typography.headlineSmall)
                         Text(
-                            if (state.enabled) "10-band audio processing · Edits apply immediately"
-                            else "Effects bypassed · Adjust settings, then enable",
+                            when (section) {
+                                "Equalizer" ->
+                                    if (state.enabled)
+                                        "10-band audio processing · Edits apply immediately"
+                                    else "Effects bypassed · Adjust settings, then enable"
+                                "Playback" -> "Speed, pitch and sleep timer"
+                                "Transitions" -> "Overlap and automatic audio analysis"
+                                else -> "Phone and SD card music folders"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

@@ -121,6 +121,11 @@ class MusicAnalyzer(private val context: Context) {
                     if (out.containsKey(MediaFormat.KEY_PCM_ENCODING))
                         encoding = out.getInteger(MediaFormat.KEY_PCM_ENCODING)
                 } else if (index >= 0) {
+                    if (
+                        encoding != android.media.AudioFormat.ENCODING_PCM_16BIT &&
+                            encoding != android.media.AudioFormat.ENCODING_PCM_FLOAT
+                    )
+                        return emptyList()
                     val buffer =
                         decoder
                             .getOutputBuffer(index)!!

@@ -15,6 +15,8 @@ import com.omni.app.data.library.FolderLibrary
 fun FoldersPanel() {
     val context = LocalContext.current
     val revision by FolderLibrary.revision.collectAsState()
+    val problems by FolderLibrary.problems.collectAsState()
+    val progress by FolderLibrary.progress.collectAsState()
     val roots = remember(revision) { FolderLibrary.roots(context).toList() }
     var error by remember { mutableStateOf<String?>(null) }
     val picker =
@@ -29,10 +31,15 @@ fun FoldersPanel() {
             "Choose a folder on your phone or SD card. Omni reads its media and subfolders directly, without copying your music."
         )
         FilledTonalButton(onClick = { picker.launch(null) }) { Text("Add folder") }
+        progress?.let {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Scanning media: $it")
+        }
         roots.forEach { root ->
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(Uri.decode(root.substringAfterLast('/')))
+                    problems[root]?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = { FolderLibrary.remove(context, root) }) {
                         Text("Remove from library")
                     }

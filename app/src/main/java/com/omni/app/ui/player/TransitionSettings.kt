@@ -34,6 +34,8 @@ object TransitionSettings {
         equalPower: Boolean = state.value.equalPower,
     ) {
         mutable.value = State(mode, seconds.coerceIn(1, 12), equalPower)
+        status.value =
+            if (mode == "Off") "Transitions off" else "$mode enabled · Play an audio queue"
         preferences
             ?.edit()
             ?.putString("mode", mode)
