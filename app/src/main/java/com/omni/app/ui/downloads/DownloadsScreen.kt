@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.SubcomposeAsyncImage
 import coil.decode.VideoFrameDecoder
@@ -50,8 +51,11 @@ fun DownloadsScreen(
     playerViewModel: com.omni.app.ui.player.OmniPlayerViewModel,
     onNavigateToPlayer: () -> Unit = {}
 ) {
-    val activeDownloads by viewModel.activeDownloads.collectAsState()
-    val scannedFiles by viewModel.scannedFiles.collectAsState()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val activeDownloads = remember(downloads) {
+        downloads.filter { it.status != DownloadStatus.COMPLETED }
+    }
+    val scannedFiles by viewModel.scannedFiles.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val prefs = remember { UserPreferences(context) }
     val settings by prefs.preferences.collectAsState(initial = OmniPreferences())
@@ -86,10 +90,11 @@ fun DownloadsScreen(
             contentPadding = PaddingValues(bottom = 170.dp)
         ) {
             if (activeDownloads.isNotEmpty()) {
-                val batchGroups = activeDownloads.groupBy { it.batchId }.filterKeys { it != null }
+                val activeBatches = activeDownloads.mapNotNull { it.batchId }.toSet()
+                val batchGroups = downloads.groupBy { it.batchId }.filterKeys { it in activeBatches }
 
                 if (batchGroups.isNotEmpty()) {
-                    items(batchGroups.keys.toList().filterNotNull()) { batchId ->
+                    items(batchGroups.keys.filterNotNull(), key = { "playlist-$it" }) { batchId ->
                         val items = batchGroups[batchId] ?: emptyList()
                         val completedCount = items.count { it.status == DownloadStatus.COMPLETED }
                         val totalCount = items.size
@@ -106,13 +111,19 @@ fun DownloadsScreen(
 
                 item {
                     Text(
-                        "Active downloads",
+                        "Download queue",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
                 items(activeDownloads, key = { it.id }) { item ->
-                    ActiveDownloadItem(item, settings = settings, onCancel = { viewModel.cancel(item.id) })
+                    ActiveDownloadItem(
+                        item = item,
+                        settings = settings,
+                        onCancel = { viewModel.cancel(item.id) },
+                        onRetry = { viewModel.retry(item.id) },
+                        onDismiss = { viewModel.remove(item.id) }
+                    )
                 }
             }
 
@@ -220,9 +231,27 @@ fun BatchProgressHeader(
 }
 
 @Composable
-fun ActiveDownloadItem(item: DownloadItem, settings: OmniPreferences, onCancel: () -> Unit) {
+private fun ActiveDownloadItem(
+    item: DownloadItem,
+    settings: OmniPreferences,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val dimensions = LocalOmniDimensions.current
     val isCompact = settings.uiStyle == "Compact"
+
+    val canRetry = item.status == DownloadStatus.FAILED || item.status == DownloadStatus.CANCELLED
+    val statusLabel = when (item.status) {
+        DownloadStatus.QUEUED -> "Queued"
+        DownloadStatus.FETCHING_INFO -> "Preparing download"
+        DownloadStatus.DOWNLOADING -> "${item.progress.toInt()}%"
+        DownloadStatus.CONVERTING -> "Processing file"
+        DownloadStatus.EMBEDDING -> "Adding to library"
+        DownloadStatus.COMPLETED -> "Completed"
+        DownloadStatus.FAILED -> "Failed"
+        DownloadStatus.CANCELLED -> "Cancelled"
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -282,24 +311,43 @@ fun ActiveDownloadItem(item: DownloadItem, settings: OmniPreferences, onCancel: 
                         ShimmerProgress(Modifier.fillMaxSize())
                     }
                 }
-                if (!isCompact || settings.showDetailedInfo) {
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            if (item.progress <= 0f && item.status == DownloadStatus.DOWNLOADING) "Starting download..."
-                            else "${item.progress.toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.Gray
-                        )
-                        if (settings.showDetailedInfo) {
-                            Text("${item.speed} • ${item.eta}", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(statusLabel, style = MaterialTheme.typography.labelSmall)
+                    if (item.status == DownloadStatus.DOWNLOADING && item.speed.isNotBlank() && !isCompact) {
+                        val detail = if (settings.showDetailedInfo && item.eta.isNotBlank()) {
+                            "${item.speed} · ${item.eta}"
                         } else {
-                            Text(item.speed, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                            item.speed
                         }
+                        Text(detail, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+                item.errorMessage?.takeIf { item.status == DownloadStatus.FAILED && it.isNotBlank() }?.let { error ->
+                    Text(
+                        error.trim(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            IconButton(onClick = onCancel, modifier = Modifier.size(dimensions.iconSize * 1.5f)) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = Color.Gray, modifier = Modifier.size(dimensions.iconSize))
+            if (canRetry) {
+                Column {
+                    IconButton(onClick = onRetry) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Retry")
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss")
+                    }
+                }
+            } else {
+                IconButton(onClick = onCancel, enabled = item.status != DownloadStatus.EMBEDDING) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Cancel")
+                }
             }
         }
     }

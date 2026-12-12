@@ -1,17 +1,18 @@
 package com.omni.app.ui.home
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 
 import com.omni.app.data.ytdlp.YtDlpManager
 
-class SearchViewModel : ViewModel() {
+class SearchViewModel(private val app: Application) : AndroidViewModel(app) {
     private val _searchResults = MutableStateFlow<List<YtDlpManager.SearchResult>>(emptyList())
     val searchResults = _searchResults.asStateFlow()
 
@@ -28,17 +29,14 @@ class SearchViewModel : ViewModel() {
             return
         }
 
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
+        searchJob = viewModelScope.launch {
             _isSearching.value = true
             try {
                 delay(500)
 
-                val results = YtDlpManager.searchVideos(query)
-                _searchResults.value = results
-
-            } catch (e: Exception) {
+                _searchResults.value = YtDlpManager.searchVideos(query, app)
             } finally {
-                _isSearching.value = false
+                if (isActive) _isSearching.value = false
             }
         }
     }

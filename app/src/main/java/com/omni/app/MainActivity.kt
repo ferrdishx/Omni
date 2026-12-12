@@ -52,7 +52,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
@@ -71,9 +70,6 @@ import com.omni.app.ui.onboarding.OnboardingScreen
 import com.omni.app.ui.player.OmniPlayerViewModel
 import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.ui.theme.OmniTheme
-import com.yausername.ffmpeg.FFmpeg
-import com.yausername.youtubedl_android.YoutubeDL
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private val MINI_PLAYER_HEIGHT = 68.dp
@@ -120,15 +116,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                YoutubeDL.getInstance().init(application)
-                FFmpeg.getInstance().init(application)
-                YoutubeDL.getInstance().updateYoutubeDL(application, YoutubeDL.UpdateChannel.STABLE)
-            } catch (e: Exception) {
-            }
-        }
 
         enableEdgeToEdge()
         setContent {

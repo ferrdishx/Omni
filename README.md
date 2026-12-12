@@ -81,11 +81,14 @@ On first launch, Omni downloads the yt-dlp engine (~15MB). This happens once.
 ## Build from Source
 
 ```bash
-git clone https://github.com/ferrdishx/omni.git
-cd omni
+git clone https://github.com/ferrdishx/Omni.git
+cd Omni
+./gradlew :app:assembleDebug
 ```
 
-Open in Android Studio Hedgehog or newer, sync Gradle, run. JDK 17 and Android SDK 35 required.
+Install JDK 17, Android SDK Platform 36 and Android SDK Build-Tools 35.0.0 before building.
+Use `gradlew.bat` on Windows. The debug APKs are available in `app/build/outputs/apk/debug/`.
+Omni Preview installs alongside the public release and has independent settings and history.
 
 ---
 

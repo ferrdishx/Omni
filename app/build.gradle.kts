@@ -7,10 +7,9 @@ plugins {
     alias(libs.plugins.google.ksp)
 }
 
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += listOf("-Xskip-metadata-version-check")
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -24,6 +23,7 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "1.1_beta"
+        manifestPlaceholders["omniAppLabel"] = "@string/app_name"
     }
 
     splits {
@@ -36,6 +36,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-preview"
+            manifestPlaceholders["omniAppLabel"] = "Omni Preview"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = false
@@ -77,14 +82,11 @@ android {
     }
 
     packaging {
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
-}
-
-composeCompiler {
-    enableStrongSkippingMode = true
 }
 
 dependencies {

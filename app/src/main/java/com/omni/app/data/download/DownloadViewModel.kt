@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Environment
 import androidx.core.content.ContextCompat
 import com.omni.app.OmniApp
+import com.omni.app.data.prefs.UserPreferences
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -17,14 +20,10 @@ import java.io.File
 class DownloadViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = (app as OmniApp).downloadRepository
+    private val preferences = UserPreferences(app)
+    private var scanJob: Job? = null
 
     val downloads: StateFlow<List<DownloadItem>> = repo.downloads
-
-    val activeDownloads: StateFlow<List<DownloadItem>> = repo.downloads
-        .map { list ->
-            list.filter { it.status !in listOf(DownloadStatus.COMPLETED, DownloadStatus.CANCELLED) }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val completedMedia: StateFlow<List<DownloadedMedia>> =
         repo.completedMedia.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -76,8 +75,6 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     val ytdlpSetupProgress: StateFlow<Float?> = repo.ytdlpSetupProgress
 
     init {
-        repo.ensureYtDlp()
-
         viewModelScope.launch {
             repo.completedMedia.collect {
                 refreshScannedFiles()
@@ -100,41 +97,58 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() = refreshScannedFiles()
 
     fun refreshScannedFiles() {
-        viewModelScope.launch(Dispatchers.IO) {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val context = getApplication<Application>()
 
-                val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val video = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
-                    val audio = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
-                    video && audio
+                val canReadAllFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    android.os.Environment.isExternalStorageManager()
+                val canReadAudio: Boolean
+                val canReadVideo: Boolean
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    canReadAudio = canReadAllFiles || ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.READ_MEDIA_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    canReadVideo = canReadAllFiles || ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.READ_MEDIA_VIDEO
+                    ) == PackageManager.PERMISSION_GRANTED
                 } else {
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                    val canReadStorage = canReadAllFiles || ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.READ_EXTERNAL_STORAGE
+                    ) == PackageManager.PERMISSION_GRANTED
+                    canReadAudio = canReadStorage
+                    canReadVideo = canReadStorage
                 }
 
-                if (!hasPermission) {
-                    _scannedFiles.value = emptyList()
-                    return@launch
+                val dbByPath = repo.completedMedia.first().associateBy { it.filePath }
+                val configuredDir = downloadDirectory(preferences.preferences.first().downloadPath)
+                val audioExtensions = setOf("mp3", "m4a", "wav", "flac", "ogg", "opus", "aac", "alac", "aiff")
+                val videoExtensions = setOf("mp4", "mkv", "webm", "mov", "3gp", "avi", "flv", "ts")
+                val recognizedExtensions = when {
+                    canReadAudio && canReadVideo -> audioExtensions + videoExtensions
+                    canReadAudio -> audioExtensions
+                    canReadVideo -> videoExtensions
+                    else -> emptySet()
                 }
-
-                val baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val omniDir = File(baseDir, "Omni")
-                if (!omniDir.exists()) omniDir.mkdirs()
-
-                val physicalFiles = omniDir.walkTopDown().filter { file ->
-                    file.isFile && file.extension.lowercase() in listOf("mp4", "mp3", "m4a", "wav", "flac", "ogg", "mkv", "webm")
-                }.toList()
-
-                val dbList = repo.completedMedia.first()
-
-                val resultList = physicalFiles.map { file ->
-                    val dbMatch = dbList.find { dbItem ->
-                        val dbFileName = File(dbItem.filePath).name
-                        dbFileName == file.name
+                val localFiles = setOf(downloadDirectory(""), configuredDir)
+                    .asSequence()
+                    .filter { recognizedExtensions.isNotEmpty() && it.isDirectory && it.parentFile != null }
+                    .flatMap { directory ->
+                        directory.walkTopDown().onEnter { !it.name.startsWith('.') }
+                    }
+                    .filter { file ->
+                        ensureActive()
+                        file.extension.lowercase() in recognizedExtensions && file.isFile
                     }
 
+                val physicalFiles = (dbByPath.keys.asSequence().map(::File).filter { it.isFile } + localFiles)
+                    .distinctBy { it.absolutePath }
+
+                val resultList = physicalFiles.map { file ->
+                    val dbMatch = dbByPath[file.absolutePath]
                     if (dbMatch != null) {
-                        dbMatch.copy(filePath = file.absolutePath)
+                        dbMatch
                     } else {
                         val nameNoExt = file.nameWithoutExtension
                         val omniDir = file.parentFile?.parentFile
@@ -151,16 +165,20 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                             title = file.name,
                             filePath = file.absolutePath,
                             thumbnailUrl = localThumb?.absolutePath ?: file.absolutePath,
-                            isAudio = file.extension.lowercase() in listOf("mp3", "m4a", "wav", "flac", "ogg"),
+                            isAudio = file.extension.lowercase() in audioExtensions,
                             author = "Local File",
                             format = file.extension.uppercase(),
                             timestamp = file.lastModified()
                         )
                     }
-                }.sortedByDescending { it.timestamp }
+                }.sortedByDescending { it.timestamp }.toList()
 
+                ensureActive()
                 _scannedFiles.value = resultList
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SecurityException) {
+                android.util.Log.w("OmniLibrary", "Could not read downloaded files", e)
             }
         }
     }
