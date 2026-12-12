@@ -377,7 +377,8 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(
-                        horizontal = 12.dp,
+                        start = 12.dp,
+                        end = 12.dp,
                         bottom = if (showSheet && progress > 0.5f) 12.dp
                             else if (showSheet) MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
                             else if (showNavBar) NAV_BAR_HEIGHT + 12.dp else 12.dp
