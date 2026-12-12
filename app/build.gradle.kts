@@ -13,7 +13,40 @@ kotlin {
     }
 }
 
+val engineResources = layout.buildDirectory.dir("generated/engineResources")
+val bundleDownloadEngine by tasks.registering {
+    val binary = engineResources.map { it.file("raw/ytdlp") }
+    outputs.file(binary)
+    doLast {
+        val target = binary.get().asFile
+        target.parentFile.mkdirs()
+        val temporary = java.io.File(target.parentFile, "ytdlp.tmp")
+        try {
+            val connection = java.net.URI(
+                "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp"
+            ).toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }
+            connection.getInputStream().use { input ->
+                temporary.outputStream().use { output -> input.copyTo(output) }
+            }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(temporary.readBytes())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            check(digest == "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d") {
+                "Download engine checksum does not match"
+            }
+            check(temporary.renameTo(target)) { "Could not install the bundled download engine" }
+        } finally {
+            temporary.delete()
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(bundleDownloadEngine) }
+
 android {
+    sourceSets.getByName("main").res.srcDir(engineResources)
     namespace = "com.omni.app"
     compileSdk = 36
 

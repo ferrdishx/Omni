@@ -1,6 +1,8 @@
 package com.omni.app.data.ytdlp
 
 import android.content.Context
+import com.omni.app.R
+import java.security.MessageDigest
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -20,6 +22,8 @@ import java.io.File
 
 object YtDlpManager {
 
+    private const val BUNDLED_ENGINE_VERSION = "2026.12.06"
+    private const val BUNDLED_ENGINE_SHA256 = "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d"
     private const val OUTPUT_PATH_PREFIX = "OMNI_OUTPUT_PATH:"
     private val initializationMutex = Mutex()
     @Volatile
@@ -53,6 +57,7 @@ object YtDlpManager {
                     val engine = YoutubeDL.getInstance()
                     engine.init(context)
                     val updatePrefs = context.getSharedPreferences("download_engine", Context.MODE_PRIVATE)
+                    installBundledEngine(context, engine)
                     val now = System.currentTimeMillis()
                     val lastUpdate = updatePrefs.getLong("last_successful_update", 0L)
                     try {
@@ -80,6 +85,41 @@ object YtDlpManager {
                 }
             }
         }
+
+    private fun installBundledEngine(context: Context, engine: YoutubeDL) {
+        val prefs = context.getSharedPreferences("download_engine", Context.MODE_PRIVATE)
+        val installedVersion = engine.version(context).orEmpty()
+        if (installedVersion >= BUNDLED_ENGINE_VERSION ||
+            prefs.getString("bundled_engine_version", "") == BUNDLED_ENGINE_VERSION
+        ) return
+
+        val directory = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp")
+        check(directory.isDirectory || directory.mkdirs()) { "Could not create the engine folder" }
+        val temporary = File.createTempFile("engine-", ".tmp", directory)
+        try {
+            context.resources.openRawResource(R.raw.ytdlp).use { input ->
+                temporary.outputStream().use { output -> input.copyTo(output) }
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+            temporary.inputStream().use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val checksum = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            check(checksum == BUNDLED_ENGINE_SHA256) { "Bundled download engine failed verification" }
+            check(temporary.renameTo(File(directory, "yt-dlp"))) { "Could not install the download engine" }
+            prefs.edit()
+                .putString("bundled_engine_version", BUNDLED_ENGINE_VERSION)
+                .putLong("last_successful_update", System.currentTimeMillis())
+                .apply()
+        } finally {
+            temporary.delete()
+        }
+    }
 
     data class VideoInfo(
         val title: String?,
