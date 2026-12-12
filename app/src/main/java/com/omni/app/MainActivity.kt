@@ -155,7 +155,11 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val userPrefs  = remember { UserPreferences(context) }
         val scope      = rememberCoroutineScope()
 
-        val contentBackdrop = rememberLayerBackdrop()
+        val backdropBackground = MaterialTheme.colorScheme.background
+        val contentBackdrop = rememberLayerBackdrop {
+            drawRect(backdropBackground)
+            drawContent()
+        }
         val playerViewModel: OmniPlayerViewModel = viewModel()
         val currentMedia by playerViewModel.currentMediaItem.collectAsStateWithLifecycle()
         val isPlaying   by playerViewModel.isPlaying.collectAsStateWithLifecycle()

@@ -26,8 +26,23 @@ class OmniPlayerService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val renderersFactory =
-            androidx.media3.exoplayer
-                .DefaultRenderersFactory(this)
+            object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+                    override fun buildAudioSink(
+                        context: android.content.Context,
+                        enableFloatOutput: Boolean,
+                        enableAudioTrackPlaybackParams: Boolean,
+                    ): androidx.media3.exoplayer.audio.AudioSink =
+                        androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                            .setEnableFloatOutput(false)
+                            .setAudioProcessors(
+                                arrayOf(
+                                    com.omni.app.ui.player.audio.EqualizerAudioProcessor(
+                                        SoundEngine.pcmEqualizer
+                                    )
+                                )
+                            )
+                            .build()
+                }
                 .setExtensionRendererMode(
                     androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
                 )
@@ -50,6 +65,13 @@ class OmniPlayerService : MediaSessionService() {
                 playbackPreferences.getFloat("pitch", 1f).coerceIn(0.5f, 2f),
             )
         SoundEngine.initialize(this, player, serviceScope)
+        val audioManager =
+            getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val sessionId = audioManager.generateAudioSessionId()
+        if (sessionId > 0) {
+            player.audioSessionId = sessionId
+            SoundEngine.attach(sessionId)
+        }
         player.addAnalyticsListener(
             object : AnalyticsListener {
                 override fun onAudioSessionIdChanged(

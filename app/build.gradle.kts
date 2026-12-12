@@ -57,8 +57,8 @@ android {
         applicationId = "com.omni.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0-beta"
+        versionCode = 4
+        versionName = "1.2.1-beta"
         manifestPlaceholders["omniAppLabel"] = "@string/app_name"
     }
 
@@ -73,9 +73,9 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".musicpreview"
+            applicationIdSuffix = ".audiopreview"
             versionNameSuffix = "-preview"
-            manifestPlaceholders["omniAppLabel"] = "Omni Music Preview"
+            manifestPlaceholders["omniAppLabel"] = "Omni Audio Preview"
         }
         release {
             isMinifyEnabled = true
@@ -127,6 +127,7 @@ android {
 
 dependencies {
     implementation("io.github.kyant0:backdrop:1.0.6")
+    implementation("io.github.kyant0:shapes:1.2.0")
     implementation(libs.youtubedl.android)
     implementation(libs.ffmpeg.android)
     implementation(libs.androidx.core.ktx)

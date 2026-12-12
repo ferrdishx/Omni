@@ -23,7 +23,42 @@ fun SoundControlsSheet(
 ) {
     val state by viewModel.soundState.collectAsStateWithLifecycle()
     val speed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
+    val sampleRate by viewModel.sampleRate.collectAsStateWithLifecycle()
     val pitch by viewModel.playbackPitch.collectAsStateWithLifecycle()
+    var savingPreset by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
+    var presetError by remember { mutableStateOf<String?>(null) }
+    if (savingPreset)
+        AlertDialog(
+            onDismissRequest = { savingPreset = false },
+            title = { Text("Save preset") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        presetName,
+                        {
+                            presetName = it
+                            presetError = null
+                        },
+                        label = { Text("Name") },
+                        singleLine = true,
+                    )
+                    presetError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        runCatching { SoundEngine.savePreset(presetName) }
+                            .onSuccess { savingPreset = false }
+                            .onFailure { presetError = it.message }
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = { TextButton(onClick = { savingPreset = false }) { Text("Cancel") } },
+        )
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -37,8 +72,8 @@ fun SoundControlsSheet(
                     Column(Modifier.weight(1f)) {
                         Text("Sound & playback", style = MaterialTheme.typography.headlineSmall)
                         Text(
-                            if (state.attached) "Audio session active"
-                            else "Play a track to activate sound effects",
+                            if (state.enabled) "10-band audio processing · Edits apply immediately"
+                            else "Effects bypassed · Adjust settings, then enable",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -57,43 +92,32 @@ fun SoundControlsSheet(
             }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("Flat", "Bass", "Vocal", "Treble", "Warm")) { name ->
+                    items(
+                        listOf("Flat", "Bass", "Vocal", "Treble", "Warm") + state.customPresets.keys
+                    ) { name ->
                         FilterChip(
                             selected = state.preset == name,
                             onClick = { SoundEngine.setPreset(name) },
-                            enabled = state.centers.isNotEmpty(),
+                            enabled = true,
                             label = { Text(name) },
                         )
                     }
                 }
             }
-            if (state.attached && state.centers.isEmpty())
-                item {
-                    Text(
-                        "This audio session does not provide an equalizer.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            items(state.centers.size) { band ->
-                val hz = state.centers[band]
-                val label = if (hz >= 1000) "%.1f kHz".format(Locale.US, hz / 1000f) else "$hz Hz"
-                SoundSlider(
-                    label,
-                    state.levels[band] / 100f,
-                    state.minimum / 100f..state.maximum / 100f,
-                    { SoundEngine.setBand(band, (it * 100).toInt()) },
-                    { "%+.1f dB".format(Locale.US, it) },
-                    enabled = state.enabled,
-                )
-            }
             item {
-                SoundSlider(
-                    "Preamp",
-                    state.preamp,
-                    -12f..0f,
-                    SoundEngine::setPreamp,
-                    { "%.1f dB".format(Locale.US, it) },
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(state.preset, style = MaterialTheme.typography.titleSmall)
+                    TextButton(
+                        onClick = {
+                            presetName = ""
+                            presetError = null
+                            savingPreset = true
+                        }
+                    ) {
+                        Text("Save preset")
+                    }
+                }
+                EqualizerPanel(state, sampleRate)
             }
             if (state.bassAvailable)
                 item {
