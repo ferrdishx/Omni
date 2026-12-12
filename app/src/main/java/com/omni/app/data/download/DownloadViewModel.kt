@@ -77,7 +77,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            combine(repo.completedMedia, repo.libraryRevision) { media, revision -> media to revision }.collect {
+            combine(repo.completedMedia, repo.libraryRevision, com.omni.app.data.library.FolderLibrary.revision) { media, revision, folders -> Triple(media, revision, folders) }.collect {
                 refreshScannedFiles()
             }
         }
@@ -194,8 +194,9 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                 }.sortedByDescending { it.timestamp }
 
                 ensureActive()
-                _scannedFiles.value = resultList
-                repo.indexMedia(resultList.filter { it != dbByPath[it.filePath] })
+                val allResults = (resultList + com.omni.app.data.library.FolderLibrary.scan(context, dbByPath)).distinctBy { it.filePath }
+                _scannedFiles.value = allResults
+                repo.indexMedia(allResults.filter { it != dbByPath[it.filePath] })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SecurityException) {

@@ -21,6 +21,7 @@ fun SoundControlsSheet(
     onClose: () -> Unit,
     onSleepTimer: (() -> Unit)? = null,
 ) {
+    var section by remember { mutableStateOf("Equalizer") }
     val state by viewModel.soundState.collectAsStateWithLifecycle()
     val speed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
     val sampleRate by viewModel.sampleRate.collectAsStateWithLifecycle()
@@ -70,7 +71,7 @@ fun SoundControlsSheet(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Sound & playback", style = MaterialTheme.typography.headlineSmall)
+                        Text("Player controls", style = MaterialTheme.typography.headlineSmall)
                         Text(
                             if (state.enabled) "10-band audio processing · Edits apply immediately"
                             else "Effects bypassed · Adjust settings, then enable",
@@ -81,129 +82,154 @@ fun SoundControlsSheet(
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Equalizer & effects",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Switch(state.enabled, SoundEngine::setEnabled)
-                }
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(
-                        listOf("Flat", "Bass", "Vocal", "Treble", "Warm") + state.customPresets.keys
-                    ) { name ->
-                        FilterChip(
-                            selected = state.preset == name,
-                            onClick = { SoundEngine.setPreset(name) },
-                            enabled = true,
-                            label = { Text(name) },
+                ScrollableTabRow(
+                    selectedTabIndex =
+                        listOf("Equalizer", "Playback", "Transitions", "Folders").indexOf(section),
+                    edgePadding = 0.dp,
+                ) {
+                    listOf("Equalizer", "Playback", "Transitions", "Folders").forEach { label ->
+                        Tab(
+                            selected = section == label,
+                            onClick = { section = label },
+                            text = { Text(label) },
                         )
                     }
                 }
             }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(state.preset, style = MaterialTheme.typography.titleSmall)
-                    TextButton(
-                        onClick = {
-                            presetName = ""
-                            presetError = null
-                            savingPreset = true
-                        }
-                    ) {
-                        Text("Save preset")
-                    }
-                }
-                EqualizerPanel(state, sampleRate)
-            }
-            if (state.bassAvailable)
+            if (section == "Equalizer") {
                 item {
-                    SoundSlider(
-                        "Bass boost",
-                        state.bass / 10f,
-                        0f..100f,
-                        { SoundEngine.setBass((it * 10).toInt()) },
-                        { "${it.toInt()}%" },
-                        state.enabled,
-                    )
-                }
-            if (state.spatialAvailable)
-                item {
-                    SoundSlider(
-                        "Spatial effect",
-                        state.spatial / 10f,
-                        0f..100f,
-                        { SoundEngine.setSpatial((it * 10).toInt()) },
-                        { "${it.toInt()}%" },
-                        state.enabled,
-                    )
-                }
-            if (state.gainAvailable)
-                item {
-                    SoundSlider(
-                        "Loudness gain",
-                        state.gain / 100f,
-                        0f..6f,
-                        { SoundEngine.setGain((it * 100).toInt()) },
-                        { "+%.1f dB".format(Locale.US, it) },
-                        state.enabled,
-                    )
-                }
-            item { HorizontalDivider() }
-            item {
-                SoundSlider(
-                    "Playback speed",
-                    speed.coerceIn(0.25f, 3f),
-                    0.25f..3f,
-                    viewModel::setPlaybackSpeed,
-                    { "%.2f×".format(Locale.US, it) },
-                )
-            }
-            item {
-                SoundSlider(
-                    "Pitch",
-                    pitch.coerceIn(0.5f, 2f),
-                    0.5f..2f,
-                    viewModel::setPitch,
-                    { "%.2f×".format(Locale.US, it) },
-                )
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Skip silence")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Skip quiet gaps during playback",
-                            style = MaterialTheme.typography.bodySmall,
+                            "Equalizer & effects",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Switch(state.enabled, SoundEngine::setEnabled)
+                    }
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(
+                            listOf("Flat", "Bass", "Vocal", "Treble", "Warm") +
+                                state.customPresets.keys
+                        ) { name ->
+                            FilterChip(
+                                selected = state.preset == name,
+                                onClick = { SoundEngine.setPreset(name) },
+                                enabled = true,
+                                label = { Text(name) },
+                            )
+                        }
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(state.preset, style = MaterialTheme.typography.titleSmall)
+                        TextButton(
+                            onClick = {
+                                presetName = ""
+                                presetError = null
+                                savingPreset = true
+                            }
+                        ) {
+                            Text("Save preset")
+                        }
+                    }
+                    EqualizerPanel(state, sampleRate)
+                }
+                if (state.bassAvailable)
+                    item {
+                        SoundSlider(
+                            "Bass boost",
+                            state.bass / 10f,
+                            0f..100f,
+                            { SoundEngine.setBass((it * 10).toInt()) },
+                            { "${it.toInt()}%" },
+                            state.enabled,
                         )
                     }
-                    Switch(state.skipSilence, SoundEngine::setSkipSilence)
-                }
+                if (state.spatialAvailable)
+                    item {
+                        SoundSlider(
+                            "Spatial effect",
+                            state.spatial / 10f,
+                            0f..100f,
+                            { SoundEngine.setSpatial((it * 10).toInt()) },
+                            { "${it.toInt()}%" },
+                            state.enabled,
+                        )
+                    }
+                if (state.gainAvailable)
+                    item {
+                        SoundSlider(
+                            "Loudness gain",
+                            state.gain / 100f,
+                            0f..6f,
+                            { SoundEngine.setGain((it * 100).toInt()) },
+                            { "+%.1f dB".format(Locale.US, it) },
+                            state.enabled,
+                        )
+                    }
             }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            SoundEngine.setPreset("Flat")
-                            SoundEngine.setPreamp(0f)
-                            SoundEngine.setBass(0)
-                            SoundEngine.setSpatial(0)
-                            SoundEngine.setGain(0)
-                            SoundEngine.setSkipSilence(false)
-                            viewModel.setPlaybackSpeed(1f)
-                            viewModel.setPitch(1f)
+            if (section == "Playback") {
+                item { HorizontalDivider() }
+                item {
+                    SoundSlider(
+                        "Playback speed",
+                        speed.coerceIn(0.3f, 3f),
+                        0.3f..3f,
+                        { viewModel.setPlaybackSpeed(kotlin.math.round(it * 10f) / 10f) },
+                        { "%.2f×".format(Locale.US, it) },
+                    )
+                }
+                item {
+                    SoundSlider(
+                        "Pitch",
+                        pitch.coerceIn(0.5f, 2f),
+                        0.5f..2f,
+                        viewModel::setPitch,
+                        { "%.2f×".format(Locale.US, it) },
+                    )
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Skip silence")
+                            Text(
+                                "Skip quiet gaps during playback",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
-                    ) {
-                        Text("Reset")
+                        Switch(state.skipSilence, SoundEngine::setSkipSilence)
                     }
-                    onSleepTimer?.let { action ->
-                        FilledTonalButton(onClick = action) { Text("Sleep timer") }
+                }
+                item {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                SoundEngine.setPreset("Flat")
+                                SoundEngine.setPreamp(0f)
+                                SoundEngine.setBass(0)
+                                SoundEngine.setSpatial(0)
+                                SoundEngine.setGain(0)
+                                SoundEngine.setSkipSilence(false)
+                                viewModel.setPlaybackSpeed(1f)
+                                viewModel.setPitch(1f)
+                            }
+                        ) {
+                            Text("Reset")
+                        }
+                        onSleepTimer?.let { action ->
+                            FilledTonalButton(onClick = action) { Text("Sleep timer") }
+                        }
                     }
                 }
             }
+            if (section == "Transitions") item { TransitionsPanel() }
+            if (section == "Folders") item { com.omni.app.ui.library.FoldersPanel() }
         }
     }
 }
@@ -226,6 +252,12 @@ private fun SoundSlider(
                 style = MaterialTheme.typography.labelLarge,
             )
         }
-        Slider(value.coerceIn(range), onChange, valueRange = range, enabled = enabled)
+        Slider(
+            value.coerceIn(range),
+            onChange,
+            valueRange = range,
+            enabled = enabled,
+            steps = if (label == "Playback speed") 26 else 0,
+        )
     }
 }

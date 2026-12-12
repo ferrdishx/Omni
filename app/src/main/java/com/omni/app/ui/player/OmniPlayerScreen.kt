@@ -256,7 +256,7 @@ fun OmniPlayerScreen(
                 }
 
                 IconButton(onClick = { showPlaybackSettings = true }) {
-                    Icon(Icons.Rounded.MoreVert, null, tint = if (isDark) Color.White else Color.Black)
+                    Icon(Icons.Rounded.Tune, "Player controls", tint = if (isDark) Color.White else Color.Black)
                 }
             }
 

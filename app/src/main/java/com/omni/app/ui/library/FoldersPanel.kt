@@ -1,0 +1,48 @@
+package com.omni.app.ui.library
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.omni.app.data.library.FolderLibrary
+
+@Composable
+fun FoldersPanel() {
+    val context = LocalContext.current
+    val revision by FolderLibrary.revision.collectAsState()
+    val roots = remember(revision) { FolderLibrary.roots(context).toList() }
+    var error by remember { mutableStateOf<String?>(null) }
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            uri?.let {
+                runCatching { FolderLibrary.add(context, it) }.onFailure { error = it.message }
+            }
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Music folders", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Choose a folder on your phone or SD card. Omni reads its media and subfolders directly, without copying your music."
+        )
+        FilledTonalButton(onClick = { picker.launch(null) }) { Text("Add folder") }
+        roots.forEach { root ->
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(Uri.decode(root.substringAfterLast('/')))
+                    TextButton(onClick = { FolderLibrary.remove(context, root) }) {
+                        Text("Remove from library")
+                    }
+                }
+            }
+        }
+        Text(
+            "Removing a folder only removes its access from Omni. Files stay in their original location.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}

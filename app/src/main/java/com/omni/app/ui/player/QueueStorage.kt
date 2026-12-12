@@ -9,7 +9,7 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class QueueStorage(context: Context) {
+internal class QueueStorage(private val context: Context) {
     private val prefs = context.getSharedPreferences("omni_queue", Context.MODE_PRIVATE)
 
     fun saveQueue(player: Player) {
@@ -51,7 +51,8 @@ internal class QueueStorage(context: Context) {
                         val uri = Uri.parse(json.optString("uri"))
                         if (
                             uri.toString().isBlank() ||
-                                (uri.scheme == "file" && !File(uri.path.orEmpty()).isFile)
+                                (uri.scheme == "file" && !File(uri.path.orEmpty()).isFile) ||
+                                (uri.scheme == "content" && !com.omni.app.data.library.FolderLibrary.available(context, uri.toString()))
                         )
                             return@mapNotNull null
                         val metadata =

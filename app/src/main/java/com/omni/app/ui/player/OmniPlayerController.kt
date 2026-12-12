@@ -258,7 +258,7 @@ class OmniPlayerController(private val context: Context) {
     fun setPlaybackSpeed(speed: Float) {
         _mediaController.value?.let {
             val currentPitch = it.playbackParameters.pitch
-            it.playbackParameters = androidx.media3.common.PlaybackParameters(speed, currentPitch)
+            it.playbackParameters = androidx.media3.common.PlaybackParameters((kotlin.math.round(speed * 10f) / 10f).coerceIn(0.3f, 3f), currentPitch)
         }
     }
 

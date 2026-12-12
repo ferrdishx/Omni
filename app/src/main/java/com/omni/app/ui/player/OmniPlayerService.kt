@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class OmniPlayerService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var transitions: TransitionEngine? = null
     private lateinit var queueStorage: QueueStorage
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -82,6 +83,34 @@ class OmniPlayerService : MediaSessionService() {
                 }
             }
         )
+        val tailFactory =
+            object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+                private val equalizer = SoundEngine.createEqualizer()
+
+                override fun buildAudioSink(
+                    context: android.content.Context,
+                    enableFloatOutput: Boolean,
+                    enableAudioTrackPlaybackParams: Boolean,
+                ): androidx.media3.exoplayer.audio.AudioSink =
+                    androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(false)
+                        .setAudioProcessors(
+                            arrayOf(com.omni.app.ui.player.audio.EqualizerAudioProcessor(equalizer))
+                        )
+                        .build()
+            }
+        val tail =
+            ExoPlayer.Builder(this, tailFactory)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .build(),
+                    false,
+                )
+                .setHandleAudioBecomingNoisy(true)
+                .build()
+        transitions = TransitionEngine(this, player, tail, serviceScope)
         queueStorage = QueueStorage(this)
         queueStorage.restore(player)
         player.addListener(
@@ -123,6 +152,8 @@ class OmniPlayerService : MediaSessionService() {
         mediaSession
 
     override fun onDestroy() {
+        transitions?.release()
+        transitions = null
         serviceScope.cancel()
         mediaSession?.run {
             queueStorage.saveQueue(player)

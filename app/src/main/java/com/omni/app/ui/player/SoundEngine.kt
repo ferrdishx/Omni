@@ -38,6 +38,14 @@ object SoundEngine {
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
     val pcmEqualizer = PcmEqualizer()
+    private val additionalEqualizers = mutableListOf<PcmEqualizer>()
+
+    fun createEqualizer(): PcmEqualizer =
+        PcmEqualizer().also {
+            additionalEqualizers.add(it)
+            applyEffects()
+        }
+
     private var virtualizer: Virtualizer? = null
     private var preferences: SharedPreferences? = null
     private var player: ExoPlayer? = null
@@ -100,13 +108,15 @@ object SoundEngine {
 
     private fun applyEffects() {
         val current = mutableState.value
-        pcmEqualizer.update(
-            current.enabled,
-            current.levels.toIntArray(),
-            current.bass,
-            current.gain,
-            current.preamp,
-        )
+        (listOf(pcmEqualizer) + additionalEqualizers).forEach { processor ->
+            processor.update(
+                current.enabled,
+                current.levels.toIntArray(),
+                current.bass,
+                current.gain,
+                current.preamp,
+            )
+        }
         runCatching {
             virtualizer?.setStrength(current.spatial.toShort())
             virtualizer?.enabled = current.enabled && current.spatial > 0
@@ -233,6 +243,7 @@ object SoundEngine {
     fun release() {
         stopSleepTimer()
         timerScope = null
+        additionalEqualizers.clear()
         releaseEffects()
         player = null
         session = 0

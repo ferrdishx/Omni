@@ -19,14 +19,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-fun MetadataEditorDialog(media: DownloadedMedia, onClose: () -> Unit, onSaved: (DownloadedMedia) -> Unit) {
+fun MetadataEditorDialog(
+    media: DownloadedMedia,
+    onClose: () -> Unit,
+    onSaved: (DownloadedMedia) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var draft by remember(media.id) { mutableStateOf(media) }
     var cover by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val canWriteTags = File(media.filePath).extension.lowercase() in MediaEditor.tagFormats
+    val canWriteTags =
+        !media.filePath.startsWith("content://") &&
+            File(media.filePath).extension.lowercase() in MediaEditor.tagFormats
     var writeTags by remember { mutableStateOf(canWriteTags) }
     val artworkPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { cover = it }
@@ -43,7 +49,10 @@ fun MetadataEditorDialog(media: DownloadedMedia, onClose: () -> Unit, onSaved: (
                     contentDescription = "Artwork",
                     modifier = Modifier.size(96.dp),
                 )
-                TextButton(onClick = { artworkPicker.launch("image/*") }, enabled = !busy) {
+                TextButton(
+                    onClick = { artworkPicker.launch("image/*") },
+                    enabled = !busy && !media.filePath.startsWith("content://"),
+                ) {
                     Text("Change artwork")
                 }
                 OutlinedTextField(
@@ -95,6 +104,8 @@ fun MetadataEditorDialog(media: DownloadedMedia, onClose: () -> Unit, onSaved: (
                 Text(
                     if (canWriteTags)
                         "Artwork is embedded in MP3, M4A and FLAC. Other formats use the library artwork."
+                    else if (media.filePath.startsWith("content://"))
+                        "Document folders use library-only metadata editing."
                     else "This format supports library-only editing.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -119,15 +130,16 @@ fun MetadataEditorDialog(media: DownloadedMedia, onClose: () -> Unit, onSaved: (
                     error = null
                     scope.launch {
                         try {
-                            val saved = MediaEditor(context)
-                                .save(
-                                    draft.copy(
-                                        title = draft.title.trim(),
-                                        author = draft.author.trim(),
-                                    ),
-                                    cover,
-                                    writeTags,
-                                )
+                            val saved =
+                                MediaEditor(context)
+                                    .save(
+                                        draft.copy(
+                                            title = draft.title.trim(),
+                                            author = draft.author.trim(),
+                                        ),
+                                        cover,
+                                        writeTags,
+                                    )
                             onSaved(saved)
                         } catch (e: CancellationException) {
                             throw e

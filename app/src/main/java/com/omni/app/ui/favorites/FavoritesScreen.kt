@@ -282,6 +282,7 @@ fun FavoriteCard(item: FavoriteItem, settings: OmniPreferences, onClick: () -> U
                         thumbFile?.exists() == true -> thumbFile
                         extraThumb?.exists() == true -> extraThumb
                         item.thumbnailUrl?.startsWith("http") == true -> item.thumbnailUrl
+                        item.filePath.startsWith("content://") -> android.net.Uri.parse(item.filePath)
                         !item.isAudio -> File(item.filePath)
                         else -> File(item.filePath) // Try to extract from audio metadata
                     })

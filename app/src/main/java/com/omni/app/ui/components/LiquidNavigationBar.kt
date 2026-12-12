@@ -47,8 +47,23 @@ fun LiquidNavigationBar(
                     onClick = { onItemClick(item.route) },
                     modifier = Modifier.semantics { selected = index == selectedIndex },
                 ) {
-                    Icon(item.icon, null, Modifier.size(24.dp))
-                    Text(item.label, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+                    Icon(
+                        item.icon,
+                        null,
+                        Modifier.size(24.dp),
+                        tint =
+                            if (index == selectedIndex) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        item.label,
+                        color =
+                            if (index == selectedIndex) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        maxLines = 1,
+                    )
                 }
             }
         }

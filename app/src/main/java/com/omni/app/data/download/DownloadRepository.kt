@@ -305,7 +305,7 @@ class DownloadRepository(private val context: Context) {
     suspend fun deleteMedia(item: DownloadedMedia) {
         withContext(Dispatchers.IO) {
             val file = File(item.filePath)
-            check(!file.exists() || file.delete()) { "The file could not be deleted. Check storage permissions." }
+            check(if (item.filePath.startsWith("content://")) android.provider.DocumentsContract.deleteDocument(context.contentResolver, android.net.Uri.parse(item.filePath)) else !file.exists() || file.delete()) { "The file could not be deleted. Check storage permissions." }
             downloadDao.deleteById(item.id)
             database.favoriteDao().deleteById(item.id)
 

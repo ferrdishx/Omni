@@ -51,6 +51,8 @@ fun LibraryScreen(
     playerViewModel: OmniPlayerViewModel,
     onNavigateToPlayer: () -> Unit = {},
 ) {
+    var showFolders by remember { mutableStateOf(false) }
+    if(showFolders) AlertDialog(onDismissRequest={showFolders=false}, confirmButton={TextButton(onClick={showFolders=false}){Text("Done")}}, text={com.omni.app.ui.library.FoldersPanel()})
     val context = LocalContext.current
     val preferences = LocalOmniPreferences.current
     val scope = rememberCoroutineScope()
@@ -94,7 +96,7 @@ fun LibraryScreen(
         }
     }
     fun play(media: List<DownloadedMedia>, index: Int = 0) {
-        val available = media.filter { File(it.filePath).isFile }
+        val available = media.filter { com.omni.app.data.library.FolderLibrary.available(context, it.filePath) }
         if (available.isEmpty()) return
         val target = media.getOrNull(index)?.filePath
         playerViewModel.playAllMedia(
@@ -108,9 +110,9 @@ fun LibraryScreen(
             val uris =
                 ArrayList(
                     media
-                        .filter { File(it.filePath).isFile }
+                        .filter { com.omni.app.data.library.FolderLibrary.available(context, it.filePath) }
                         .map {
-                            FileProvider.getUriForFile(
+                            if (com.omni.app.data.library.FolderLibrary.isDocument(it.filePath)) Uri.parse(it.filePath) else FileProvider.getUriForFile(
                                 context,
                                 "${context.packageName}.fileprovider",
                                 File(it.filePath),
@@ -184,7 +186,7 @@ fun LibraryScreen(
                                         Uri.fromFile(File(it.filePath)).toString() == path
                                 }
                                     ?: library
-                                        .filter { File(it.filePath).name == File(path).name }
+                                        .filter { com.omni.app.data.library.FolderLibrary.fileName(it.filePath) == File(path).name }
                                         .singleOrNull()
                             }
                             .distinctBy { it.filePath }
@@ -220,7 +222,7 @@ fun LibraryScreen(
         when (mode) {
             "Artists" -> media.author.ifBlank { "Unknown artist" }
             "Albums" -> media.album.ifBlank { "Unknown album" }
-            "Folders" -> File(media.filePath).parent.orEmpty()
+            "Folders" -> com.omni.app.data.library.FolderLibrary.folder(media.filePath)
             else -> ""
         }
     val grouped = filtered.groupBy(::groupKey)
@@ -274,6 +276,7 @@ fun LibraryScreen(
                     ) {
                         Icon(Icons.Rounded.Checklist, "Select tracks")
                     }
+                    IconButton(onClick = { showFolders = true }) { Icon(Icons.Rounded.FolderOpen, "Music folders") }
                     IconButton(onClick = { showSort = true }) { Icon(Icons.Rounded.Sort, "Sort") }
                     DropdownMenu(showSort, { showSort = false }) {
                         listOf("Recent", "Title", "Artist", "Duration").forEach { label ->
@@ -791,7 +794,7 @@ private fun PlaylistTrackRow(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        if (File(media.filePath).isFile) media.author else "File unavailable",
+                        if (com.omni.app.data.library.FolderLibrary.available(androidx.compose.ui.platform.LocalContext.current, media.filePath)) media.author else "File unavailable",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

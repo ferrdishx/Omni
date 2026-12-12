@@ -26,6 +26,16 @@ class MediaEditor(private val context: Context) {
     suspend fun save(media: DownloadedMedia, cover: Uri?, writeTags: Boolean): DownloadedMedia =
         editMutex.withLock {
             withContext(Dispatchers.IO) {
+                if (FolderLibrary.isDocument(media.filePath)) {
+                    check(!writeTags && cover == null) { "Tag writing for document folders is not supported yet" }
+                    val db = AppDatabase.getDatabase(context)
+                    db.withTransaction {
+                        db.downloadDao().insert(media)
+                        db.favoriteDao().updateMetadata(media.filePath, media.title, media.author, media.thumbnailUrl)
+                        db.playlistDao().updateMetadata(media.filePath, media.title, media.author, media.thumbnailUrl)
+                    }
+                    return@withContext media
+                }
                 val source = File(media.filePath)
                 check(source.isFile) { "The media file could not be found" }
                 val extension = source.extension.lowercase()
@@ -217,7 +227,7 @@ class MediaEditor(private val context: Context) {
         withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
             try {
-                retriever.setDataSource(media.filePath)
+                if (FolderLibrary.isDocument(media.filePath)) retriever.setDataSource(context, android.net.Uri.parse(media.filePath)) else retriever.setDataSource(media.filePath)
                 fun tag(key: Int) = retriever.extractMetadata(key).orEmpty()
                 var artwork = media.thumbnailUrl
                 val localArtworkMissing =

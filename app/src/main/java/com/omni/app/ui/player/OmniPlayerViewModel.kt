@@ -100,6 +100,7 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
             if (thumbFile.exists()) return Uri.fromFile(thumbFile)
         }
 
+        if (filePath.startsWith("content://")) return null
         val mediaFile = File(filePath)
         val nameNoExt = mediaFile.nameWithoutExtension
         val parentDir = mediaFile.parentFile
@@ -117,7 +118,7 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun createMediaItem(download: DownloadEntity): MediaItem {
         val file = File(download.filePath)
-        val uri = Uri.fromFile(file)
+        val uri = com.omni.app.data.library.FolderLibrary.uri(download.filePath)
         val thumbUri = resolveThumbnail(download.filePath, download.thumbnail)
 
         val extension = ".${file.extension}"
@@ -147,7 +148,7 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun createMediaItem(download: DownloadedMedia): MediaItem {
         val file = File(download.filePath)
-        val uri = Uri.fromFile(file)
+        val uri = com.omni.app.data.library.FolderLibrary.uri(download.filePath)
         val thumbUri = resolveThumbnail(download.filePath, download.thumbnailUrl)
 
         val extension = ".${file.extension}"
@@ -203,8 +204,9 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        _playbackSpeed.value = speed
-        playerController.setPlaybackSpeed(speed)
+        val stepped = (kotlin.math.round(speed * 10f) / 10f).coerceIn(0.3f, 3f)
+        _playbackSpeed.value = stepped
+        playerController.setPlaybackSpeed(stepped)
     }
 
     fun setPitch(pitch: Float) {
@@ -244,7 +246,7 @@ class OmniPlayerViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun getLibraryMedia(): Flow<List<DownloadedMedia>> = downloadDao.getAllMedia()
-        .map { media -> media.filter { File(it.filePath).isFile }.distinctBy { it.filePath } }
+        .map { media -> media.filter { com.omni.app.data.library.FolderLibrary.available(getApplication(), it.filePath) }.distinctBy { it.filePath } }
         .flowOn(Dispatchers.IO)
 
     fun toggleFavorite() {
