@@ -6,6 +6,11 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -63,6 +68,11 @@ fun DownloadsScreen(
     val prefs = remember { UserPreferences(context) }
     val settings by prefs.preferences.collectAsState(initial = OmniPreferences())
     val listState = rememberLazyListState()
+    val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
+    val visibleCompleted = remember(scannedFiles, activeDownloads) {
+        val pendingIds = activeDownloads.mapTo(mutableSetOf()) { it.id }
+        scannedFiles.filter { it.id !in pendingIds }
+    }
     val dimensions = LocalOmniDimensions.current
 
     Scaffold(
@@ -119,18 +129,23 @@ fun DownloadsScreen(
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
-                items(activeDownloads, key = { it.id }) { item ->
+                items(activeDownloads, key = { "download-${it.id}" }) { item ->
                     ActiveDownloadItem(
                         item = item,
                         settings = settings,
                         onCancel = { viewModel.cancel(item.id) },
                         onRetry = { viewModel.retry(item.id) },
-                        onDismiss = { viewModel.remove(item.id) }
+                        onDismiss = { viewModel.remove(item.id) },
+                        modifier = if (reduceMotion) Modifier else Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = spring(dampingRatio = 1f, stiffness = 420f),
+                            fadeOutSpec = tween(140)
+                        )
                     )
                 }
             }
 
-            if (scannedFiles.isNotEmpty()) {
+            if (visibleCompleted.isNotEmpty()) {
                 item {
                     Text(
                         "Recently completed",
@@ -138,7 +153,7 @@ fun DownloadsScreen(
                         modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                     )
                 }
-                items(scannedFiles, key = { it.filePath }) { media ->
+                items(visibleCompleted, key = { "download-${it.id}" }) { media ->
                     CompletedMediaItem(
                         media = media,
                         settings = settings,
@@ -146,6 +161,7 @@ fun DownloadsScreen(
                             val download = DownloadEntity(
                                 id = media.id,
                                 title = media.title,
+                                author = media.author,
                                 filePath = media.filePath,
                                 thumbnail = media.thumbnailUrl,
                                 type = if (media.isAudio) "audio" else "video",
@@ -156,7 +172,12 @@ fun DownloadsScreen(
                             playerViewModel.play(download)
                             onNavigateToPlayer()
                         },
-                        onDelete = { viewModel.deleteMedia(media) }
+                        onDelete = { viewModel.deleteMedia(media) },
+                        modifier = if (reduceMotion) Modifier else Modifier.animateItem(
+                            fadeInSpec = tween(260),
+                            placementSpec = spring(dampingRatio = 1f, stiffness = 420f),
+                            fadeOutSpec = tween(140)
+                        )
                     )
                 }
             }
@@ -239,7 +260,8 @@ private fun ActiveDownloadItem(
     settings: OmniPreferences,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val dimensions = LocalOmniDimensions.current
     val isCompact = settings.uiStyle == "Compact"
@@ -277,7 +299,7 @@ private fun ActiveDownloadItem(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(dimensions.cornerRadius),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
     ) {
@@ -378,19 +400,50 @@ private fun ActiveDownloadItem(
 }
 
 @Composable
-fun CompletedMediaItem(media: DownloadedMedia, settings: OmniPreferences, onClick: () -> Unit, onDelete: () -> Unit) {
+fun CompletedMediaItem(
+    media: DownloadedMedia,
+    settings: OmniPreferences,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     var showMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val dimensions = LocalOmniDimensions.current
     val isCompact = settings.uiStyle == "Compact"
 
+    val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !reduceMotion) 0.985f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 650f),
+        label = "completedPress"
+    )
+    var fresh by remember(media.id) {
+        mutableStateOf(!reduceMotion && System.currentTimeMillis() - media.timestamp in 0L..6_000L)
+    }
+    LaunchedEffect(media.id) {
+        if (fresh) {
+            delay(1_200L)
+            fresh = false
+        }
+    }
+    val completionTint by animateColorAsState(
+        targetValue = if (fresh) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+        animationSpec = tween(if (reduceMotion) 0 else 650),
+        label = "completedHighlight"
+    )
+
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .clip(RoundedCornerShape(dimensions.cornerRadius))
-            .clickable { onClick() },
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = RoundedCornerShape(dimensions.cornerRadius),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+        colors = CardDefaults.cardColors(containerColor = completionTint),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
     ) {
         Row(
             modifier = Modifier.padding(dimensions.itemPadding),
@@ -451,17 +504,7 @@ fun CompletedMediaItem(media: DownloadedMedia, settings: OmniPreferences, onClic
                     }
                 )
 
-                if (media.timestamp > System.currentTimeMillis() - 60000) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(4.dp)
-                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text("NEW", fontSize = 8.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                }
+
             }
             Spacer(Modifier.width(if (isCompact) 8.dp else 12.dp))
             Column(Modifier.weight(1f)) {

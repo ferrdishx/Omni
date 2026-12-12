@@ -1,5 +1,6 @@
 package com.omni.app.ui.player
 
+import com.omni.app.R
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -59,7 +60,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.omni.app.data.download.DownloadedMedia
@@ -96,6 +97,7 @@ fun OmniPlayerScreen(
     val prefs    = remember { UserPreferences(context) }
     val settingsState by prefs.preferences.collectAsState(initial = OmniPreferences())
     val settings = settingsState
+    val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
     val showDetailedInfo = settings.showDetailedInfo
 
     val isDark = when (settings.themeMode) {
@@ -116,9 +118,9 @@ fun OmniPlayerScreen(
     LaunchedEffect(artworkUri, isDark) {
         if (artworkUri == null) { dominantColor = defaultBg; return@LaunchedEffect }
         try {
-            val loader  = coil.ImageLoader(context)
-            val req     = coil.request.ImageRequest.Builder(context).data(artworkUri).allowHardware(false).build()
-            val result  = loader.execute(req)
+            val req = ImageRequest.Builder(context).data(artworkUri)
+                .size(96).allowHardware(false).build()
+            val result = context.imageLoader.execute(req)
             val bitmap  = (result as? coil.request.SuccessResult)?.drawable?.let {
                 (it as? android.graphics.drawable.BitmapDrawable)?.bitmap
             }
@@ -134,9 +136,15 @@ fun OmniPlayerScreen(
 
     val animDominant by animateColorAsState(
         targetValue = dominantColor,
-        animationSpec = tween(800, easing = EaseInOutQuart),
+        animationSpec = tween(if (reduceMotion) 0 else 420, easing = FastOutSlowInEasing),
         label = "dominantColor"
     )
+
+    val artworkBlur = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RenderEffect.createBlurEffect(64f, 64f, Shader.TileMode.CLAMP).asComposeRenderEffect()
+        } else null
+    }
 
     var isFullscreen         by remember { mutableStateOf(false) }
     var showControls         by remember { mutableStateOf(true) }
@@ -175,9 +183,7 @@ fun OmniPlayerScreen(
                     .fillMaxSize()
                     .graphicsLayer {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            renderEffect = RenderEffect
-                                .createBlurEffect(80f, 80f, Shader.TileMode.CLAMP)
-                                .asComposeRenderEffect()
+                            renderEffect = artworkBlur
                         }
                         alpha = if (isDark) 0.35f else 0.20f
                     },
@@ -247,8 +253,8 @@ fun OmniPlayerScreen(
             Spacer(Modifier.weight(0.08f))
 
             val artScale by animateFloatAsState(
-                targetValue = if (settings.lowPerfMode) 1f else (if (isPlaying) 1f else 0.93f),
-                animationSpec = if (settings.lowPerfMode) snap() else spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+                targetValue = if (reduceMotion) 1f else (if (isPlaying) 1f else 0.965f),
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 320f),
                 label = "artScale"
             )
 
@@ -265,32 +271,26 @@ fun OmniPlayerScreen(
                     .background(Color(0xFF1A1A1A))
                     .clickable { if (isVideo) isFullscreen = true }
             ) {
-                AnimatedContent(
-                    targetState = artworkUri,
-                    transitionSpec = {
-                        if (settings.lowPerfMode) {
-                            fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
-                        } else {
-                            (fadeIn(animationSpec = tween(500)) + scaleIn(initialScale = 0.9f))
-                                .togetherWith(fadeOut(animationSpec = tween(500)))
-                        }
-                    },
-                    label = "artworkTransition"
-                ) { targetUri ->
-                    if (isVideo && !isFullscreen) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = mediaController
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    setKeepContentOnPlayerReset(true)
-                                }
-                            },
-                            update = { it.player = mediaController },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
+                if (isVideo && !isFullscreen) {
+                    AndroidView(
+                        factory = { ctx ->
+                            (android.view.LayoutInflater.from(ctx).inflate(R.layout.omni_player_view, null) as PlayerView).apply {
+                                player = mediaController
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                setKeepContentOnPlayerReset(true)
+                            }
+                        },
+                        update = { it.player = mediaController },
+                        onRelease = { it.player = null },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!isVideo) {
+                    Crossfade(
+                        targetState = artworkUri,
+                        animationSpec = tween(if (reduceMotion) 0 else 300),
+                        label = "artworkTransition"
+                    ) { targetUri ->
                         AsyncImage(
                             model = targetUri,
                             contentDescription = null,
@@ -311,11 +311,11 @@ fun OmniPlayerScreen(
                 AnimatedContent(
                     targetState = currentMediaItem?.mediaMetadata?.title?.toString() ?: "Unknown Title",
                     transitionSpec = {
-                        if (settings.lowPerfMode) {
+                        if (reduceMotion) {
                             fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
                         } else {
-                            (slideInHorizontally { width -> width / 2 } + fadeIn())
-                                .togetherWith(slideOutHorizontally { width -> -width / 2 } + fadeOut())
+                            (slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(220)))
+                                .togetherWith(slideOutVertically(tween(180)) { -it / 4 } + fadeOut(tween(160)))
                         }
                     },
                     label = "titleTransition"
@@ -358,7 +358,7 @@ fun OmniPlayerScreen(
                 AnimatedContent(
                     targetState = displayArtist,
                     transitionSpec = {
-                        if (settings.lowPerfMode) {
+                        if (reduceMotion) {
                             fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
                         } else {
                             fadeIn(tween(400)).togetherWith(fadeOut(tween(400)))
@@ -394,13 +394,13 @@ fun OmniPlayerScreen(
             val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val isPressed by interactionSource.collectIsPressedAsState()
             val btnScale  by animateFloatAsState(
-                if (settings.lowPerfMode) 1f else (if (isPressed) 0.86f else 1f),
-                animationSpec = if (settings.lowPerfMode) snap() else spring(),
+                if (reduceMotion) 1f else (if (isPressed) 0.94f else 1f),
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 500f),
                 label = "btnScale"
             )
             val cornerDp  by animateDpAsState(
-                if (settings.lowPerfMode) 22.dp else (if (isPlaying) 22.dp else 36.dp),
-                animationSpec = if (settings.lowPerfMode) snap() else spring(),
+                if (reduceMotion) 22.dp else (if (isPlaying) 24.dp else 30.dp),
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 500f),
                 label = "corner"
             )
 
@@ -417,14 +417,14 @@ fun OmniPlayerScreen(
                     isActive = shuffleModeEnabled,
                     activeColor = if (isDark) animDominant.lighten(0.7f) else animDominant,
                     onClick = { viewModel.toggleShuffle() },
-                    lowPerfMode = settings.lowPerfMode
+                    lowPerfMode = reduceMotion
                 )
                 ControlIcon(
                     icon = Icons.Rounded.SkipPrevious,
                     size = 44,
                     tint = if (isDark) Color.White else Color.Black,
                     onClick = { viewModel.playPrevious() },
-                    lowPerfMode = settings.lowPerfMode
+                    lowPerfMode = reduceMotion
                 )
 
                 Box(
@@ -439,10 +439,18 @@ fun OmniPlayerScreen(
                         ) { viewModel.playPause() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        null, tint = if (isDark) Color.Black else Color.White, modifier = Modifier.size(40.dp)
-                    )
+                    Crossfade(
+                        targetState = isPlaying,
+                        animationSpec = tween(if (reduceMotion) 0 else 160),
+                        label = "playbackButton"
+                    ) { playing ->
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "Pause" else "Play",
+                            tint = if (isDark) Color.Black else Color.White,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
                 }
 
                 ControlIcon(
@@ -450,7 +458,7 @@ fun OmniPlayerScreen(
                     size = 44,
                     tint = if (isDark) Color.White else Color.Black,
                     onClick = { viewModel.playNext() },
-                    lowPerfMode = settings.lowPerfMode
+                    lowPerfMode = reduceMotion
                 )
                 ControlIcon(
                     icon = when (repeatMode) {
@@ -461,7 +469,7 @@ fun OmniPlayerScreen(
                     isActive = repeatMode != Player.REPEAT_MODE_OFF,
                     activeColor = if (isDark) animDominant.lighten(0.7f) else animDominant,
                     onClick = { viewModel.toggleRepeatMode() },
-                    lowPerfMode = settings.lowPerfMode
+                    lowPerfMode = reduceMotion
                 )
             }
 
@@ -500,7 +508,7 @@ fun OmniPlayerScreen(
                 ) {
                     val favScale by animateFloatAsState(
                         targetValue = if (isFavorite) 1.25f else 1f,
-                        animationSpec = if (settings.lowPerfMode) snap() else spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                         label = "favScale"
                     )
                     IconButton(onClick = { viewModel.toggleFavorite() }) {
@@ -540,7 +548,7 @@ fun OmniPlayerScreen(
                 ) {
                     AndroidView(
                         factory = { ctx ->
-                            PlayerView(ctx).apply {
+                            (android.view.LayoutInflater.from(ctx).inflate(R.layout.omni_player_view, null) as PlayerView).apply {
                                 player = mediaController
                                 useController = false
                                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -548,6 +556,7 @@ fun OmniPlayerScreen(
                             }
                         },
                         update = { it.player = mediaController },
+                        onRelease = { it.player = null },
                         modifier = Modifier.fillMaxSize()
                     )
                     AnimatedVisibility(
