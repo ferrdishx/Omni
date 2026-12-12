@@ -37,6 +37,7 @@ private fun storageSize(bytes: Long): String =
     if (bytes >= 1024L * 1024 * 1024) "%.2f GB".format(Locale.US, bytes / (1024.0 * 1024 * 1024))
     else "%.1f MB".format(Locale.US, bytes / (1024.0 * 1024))
 
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
 @Composable
 fun StorageDialog(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -190,7 +191,10 @@ fun StorageDialog(onClose: () -> Unit) {
                                             if (kind == "cache")
                                                 context.cacheDir.listFiles().orEmpty().filter {
                                                     it.canonicalFile !=
-                                                        diskCache?.directory?.toFile()?.canonicalFile
+                                                        diskCache
+                                                            ?.directory
+                                                            ?.toFile()
+                                                            ?.canonicalFile
                                                 }
                                             else
                                                 roots.flatMap { root ->

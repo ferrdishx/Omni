@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** Owns audio effects for the playback service's audio session. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object SoundEngine {
     data class State(
         val attached: Boolean = false,

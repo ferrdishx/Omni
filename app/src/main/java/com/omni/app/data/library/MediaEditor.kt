@@ -174,6 +174,13 @@ class MediaEditor(private val context: Context) {
                             }
                             db.withTransaction {
                                 db.downloadDao().insert(updated)
+                                db.favoriteDao()
+                                    .updateMetadata(
+                                        updated.filePath,
+                                        updated.title,
+                                        updated.author,
+                                        updated.thumbnailUrl,
+                                    )
                                 db.playlistDao()
                                     .updateMetadata(
                                         updated.filePath,
