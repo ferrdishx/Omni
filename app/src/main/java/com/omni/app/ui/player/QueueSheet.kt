@@ -27,6 +27,8 @@ import kotlin.math.abs
 fun QueueSheet(viewModel: OmniPlayerViewModel, onClose: () -> Unit) {
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val current by viewModel.queueIndex.collectAsStateWithLifecycle()
+    val shuffle by viewModel.shuffleModeEnabled.collectAsStateWithLifecycle()
+    val repeat by viewModel.repeatMode.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -42,6 +44,20 @@ fun QueueSheet(viewModel: OmniPlayerViewModel, onClose: () -> Unit) {
                     )
                 }
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close queue") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilterChip(shuffle, { viewModel.toggleShuffle() }, label = { Text("Shuffle") })
+                FilterChip(
+                    repeat != androidx.media3.common.Player.REPEAT_MODE_OFF,
+                    { viewModel.toggleRepeatMode() },
+                    label = {
+                        Text(
+                            if (repeat == androidx.media3.common.Player.REPEAT_MODE_ONE)
+                                "Repeat one"
+                            else "Repeat"
+                        )
+                    },
+                )
             }
             TextButton(onClick = viewModel::clearUpcoming, enabled = current + 1 < queue.size) {
                 Text("Clear upcoming")

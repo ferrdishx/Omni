@@ -78,7 +78,8 @@ import kotlin.math.roundToInt
 @Composable
 fun OmniPlayerScreen(
     viewModel: OmniPlayerViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    dragModifier: Modifier = Modifier
 ) {
     val currentMediaItem   by viewModel.currentMediaItem.collectAsStateWithLifecycle()
     val mediaMetadata      by viewModel.mediaMetadata.collectAsStateWithLifecycle()
@@ -96,9 +97,7 @@ fun OmniPlayerScreen(
     val library            by remember(viewModel) { viewModel.getLibraryMedia() }.collectAsStateWithLifecycle(emptyList())
 
     val context  = LocalContext.current
-    val prefs    = remember { UserPreferences(context) }
-    val settingsState by prefs.preferences.collectAsState(initial = OmniPreferences())
-    val settings = settingsState
+    val settings = com.omni.app.ui.theme.LocalOmniPreferences.current
     remember { PlayerAppearance.initialize(context); true }
     val appearance by PlayerAppearance.state.collectAsStateWithLifecycle()
     val playerStyle = appearance.style
@@ -192,6 +191,11 @@ fun OmniPlayerScreen(
         }
     }
 
+    if(settings.appleMusicMode && !isVideo) {
+        MusicStylePlayer(viewModel,animDominant,reduceMotion,onNavigateBack,dragModifier)
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -278,7 +282,7 @@ fun OmniPlayerScreen(
             Spacer(Modifier.weight(0.08f))
 
             val artScale by animateFloatAsState(
-                targetValue = if (reduceMotion) 1f else (if (isPlaying) 1f else 0.965f),
+                targetValue = if (reduceMotion || showLyrics) 1f else (if (isPlaying) 1f else 0.965f),
                 animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 320f),
                 label = "artScale"
             )
@@ -294,7 +298,7 @@ fun OmniPlayerScreen(
                         translationX = artworkOffset
                         rotationZ = (if (reduceMotion) 0f else artworkOffset / with(density) { 90.dp.toPx() } * 1.8f) + (if(playerStyle=="Vinyl" && !isVideo) recordRotation.value else 0f)
                     }
-                    .then(if (!isVideo) Modifier.pointerInput(Unit) {
+                    .then(if (!isVideo && !showLyrics) Modifier.pointerInput(Unit) {
                         val threshold = with(density) { 60.dp.toPx() }
                         detectHorizontalDragGestures(
                             onDragStart = { artworkDragging = true },
@@ -315,7 +319,9 @@ fun OmniPlayerScreen(
                     .background(Color(0xFF1A1A1A))
                     .clickable { if (isVideo) isFullscreen = true }
             ) {
-                if (isVideo && !isFullscreen) {
+                if(showLyrics && !isVideo) {
+                    com.omni.app.ui.player.lyrics.LyricsPane(viewModel,reduceMotion)
+                } else if (isVideo && !isFullscreen) {
                     AndroidView(
                         factory = { ctx ->
                             (android.view.LayoutInflater.from(ctx).inflate(R.layout.omni_player_view, null) as PlayerView).apply {
@@ -568,7 +574,7 @@ fun OmniPlayerScreen(
                         )
                     }
 
-                    if (!isVideo) IconButton(onClick = { showLyrics = true }) {
+                    if (!isVideo) IconButton(onClick = { showLyrics = !showLyrics }) {
                         Icon(Icons.Rounded.Lyrics, contentDescription = "Lyrics")
                     }
                     IconButton(onClick = { showPlaylist.value = true }) {
@@ -693,9 +699,6 @@ fun OmniPlayerScreen(
             )
         }
 
-        if (showLyrics) {
-            com.omni.app.ui.player.lyrics.LyricsScreen(viewModel, reduceMotion) { showLyrics = false }
-        }
         if (showPlaylist.value) {
             QueueSheet(viewModel, onClose = { showPlaylist.value = false })
         }

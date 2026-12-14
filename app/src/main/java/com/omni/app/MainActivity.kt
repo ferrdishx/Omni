@@ -1,28 +1,22 @@
-//Copyright (C) [2026] [ferrdishx]. Licensed under the GNU GPL v3.
+// Copyright (C) [2026] [ferrdishx]. Licensed under the GNU GPL v3.
 
 package com.omni.app
 
+import android.app.PictureInPictureParams
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.provider.Settings
 import android.util.Rational
-import android.app.PictureInPictureParams
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -40,7 +34,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -55,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -67,6 +59,16 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import coil.compose.AsyncImage
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.omni.app.data.download.DownloadStatus
+import com.omni.app.data.download.DownloadType
+import com.omni.app.data.download.DownloadedMedia
 import com.omni.app.data.prefs.UserPreferences
 import com.omni.app.navigation.OmniNavHost
 import com.omni.app.navigation.Screen
@@ -76,26 +78,24 @@ import com.omni.app.ui.onboarding.OnboardingScreen
 import com.omni.app.ui.player.OmniPlayerViewModel
 import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.ui.theme.OmniTheme
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
-import com.omni.app.data.download.DownloadStatus
-import com.omni.app.data.download.DownloadType
-import com.omni.app.data.download.DownloadedMedia
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private val MINI_PLAYER_HEIGHT = 68.dp
-private val NAV_BAR_HEIGHT     = 80.dp   // LiquidNavigationBar approx height
-private val MINI_CORNER        = 20.dp
+private val NAV_BAR_HEIGHT = 80.dp // LiquidNavigationBar approx height
+private val MINI_CORNER = 20.dp
 
 class MainActivity : ComponentActivity() {
 
     private val isInPipMode = mutableStateOf(false)
 
     override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean, newConfig: Configuration
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode.value = isInPictureInPictureMode
@@ -105,9 +105,11 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             val vm = ViewModelProvider(this)[OmniPlayerViewModel::class.java]
-            val isVideo = vm.currentMediaItem.value?.mediaMetadata?.let {
-                it.mediaType == MediaMetadata.MEDIA_TYPE_VIDEO || it.artist?.toString() == "Video"
-            } ?: false
+            val isVideo =
+                vm.currentMediaItem.value?.mediaMetadata?.let {
+                    it.mediaType == MediaMetadata.MEDIA_TYPE_VIDEO ||
+                        it.artist?.toString() == "Video"
+                } ?: false
             if (isVideo && vm.isPlaying.value) {
                 enterPictureInPictureMode(
                     PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
@@ -128,14 +130,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readSharedMedia(incoming: android.content.Intent?) {
-        val text=if(incoming?.action==android.content.Intent.ACTION_SEND) incoming.getStringExtra(android.content.Intent.EXTRA_TEXT) else incoming?.dataString
-        com.omni.app.data.ytdlp.MediaLinks.extract(text)?.let { com.omni.app.data.ytdlp.SharedMediaLinks.pending.value=it }
+        val text =
+            if (incoming?.action == android.content.Intent.ACTION_SEND)
+                incoming.getStringExtra(android.content.Intent.EXTRA_TEXT)
+            else incoming?.dataString
+        com.omni.app.data.ytdlp.MediaLinks.extract(text)?.let {
+            com.omni.app.data.ytdlp.SharedMediaLinks.pending.value = it
+        }
     }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         readSharedMedia(intent)
     }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         readSharedMedia(intent)
@@ -151,20 +160,21 @@ class MainActivity : ComponentActivity() {
 @OptIn(UnstableApi::class)
 @Composable
 fun OmniApp(isInPipMode: Boolean = false) {
-    val context       = LocalContext.current
-    val density       = LocalDensity.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenHeightDp = maxHeight
         val screenHeightPx = with(density) { screenHeightDp.toPx() }
 
-        val navController    = rememberNavController()
-        val backStackEntry  by navController.currentBackStackEntryAsState()
-        val currentRoute     = backStackEntry?.destination?.route
-        val incomingMedia by com.omni.app.data.ytdlp.SharedMediaLinks.pending.collectAsStateWithLifecycle()
+        val navController = rememberNavController()
+        val backStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = backStackEntry?.destination?.route
+        val incomingMedia by
+            com.omni.app.data.ytdlp.SharedMediaLinks.pending.collectAsStateWithLifecycle()
 
-        val settings   = LocalOmniPreferences.current
-        val userPrefs  = remember { UserPreferences(context) }
-        val scope      = rememberCoroutineScope()
+        val settings = LocalOmniPreferences.current
+        val userPrefs = remember { UserPreferences(context) }
+        val scope = rememberCoroutineScope()
 
         val backdropBackground = MaterialTheme.colorScheme.background
         val contentBackdrop = rememberLayerBackdrop {
@@ -173,14 +183,16 @@ fun OmniApp(isInPipMode: Boolean = false) {
         }
         val playerViewModel: OmniPlayerViewModel = viewModel()
         val currentMedia by playerViewModel.currentMediaItem.collectAsStateWithLifecycle()
-        val isPlaying   by playerViewModel.isPlaying.collectAsStateWithLifecycle()
+        val isPlaying by playerViewModel.isPlaying.collectAsStateWithLifecycle()
 
-        val isVideo = currentMedia?.mediaMetadata?.let {
-            it.mediaType == MediaMetadata.MEDIA_TYPE_VIDEO || it.artist?.toString() == "Video"
-        } ?: false
+        val isVideo =
+            currentMedia?.mediaMetadata?.let {
+                it.mediaType == MediaMetadata.MEDIA_TYPE_VIDEO || it.artist?.toString() == "Video"
+            } ?: false
 
-        val hasMedia       = currentMedia != null
-        val hideBottomArea = currentRoute == Screen.Settings.route || currentRoute == Screen.Player.route
+        val hasMedia = currentMedia != null
+        val hideBottomArea =
+            currentRoute == Screen.Settings.route || currentRoute == Screen.Player.route
 
         val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
         val sheetExpansion = remember { Animatable(0f) }
@@ -189,10 +201,13 @@ fun OmniApp(isInPipMode: Boolean = false) {
         var isDragging by remember { mutableStateOf(false) }
         var dragExpansion by remember { mutableFloatStateOf(0f) }
         var settleRequest by remember { mutableIntStateOf(0) }
-        var navigationHeightPx by remember { mutableFloatStateOf(with(density) { (NAV_BAR_HEIGHT + 20.dp).toPx() }) }
+        var navigationHeightPx by remember {
+            mutableFloatStateOf(with(density) { (NAV_BAR_HEIGHT + 20.dp).toPx() })
+        }
         val miniPlayerHeightPx = with(density) { MINI_PLAYER_HEIGHT.toPx() }
         val miniGapPx = with(density) { 8.dp.toPx() }
-        val collapsedTopPx = (screenHeightPx - navigationHeightPx - miniPlayerHeightPx - miniGapPx).coerceAtLeast(1f)
+        val collapsedTopPx =
+            (screenHeightPx - navigationHeightPx - miniPlayerHeightPx - miniGapPx).coerceAtLeast(1f)
         val progress = (if (isDragging) dragExpansion else sheetExpansion.value).coerceIn(0f, 1f)
         val showSheet = hasMedia && !hideBottomArea && !isInPipMode
         val showNavBar = !hideBottomArea && !isInPipMode
@@ -200,51 +215,57 @@ fun OmniApp(isInPipMode: Boolean = false) {
         LaunchedEffect(hasMedia, expandPlayer, settleRequest, reduceMotion) {
             val target = if (hasMedia && expandPlayer) 1f else 0f
             if (reduceMotion) sheetExpansion.snapTo(target)
-            else sheetExpansion.animateTo(
-                target,
-                spring(dampingRatio = 1f, stiffness = 340f)
-            )
+            else sheetExpansion.animateTo(target, spring(dampingRatio = 1f, stiffness = 340f))
         }
         LaunchedEffect(hasMedia, reduceMotion) {
             if (reduceMotion) sheetEntrance.snapTo(if (hasMedia) 1f else 0f)
-            else sheetEntrance.animateTo(
-                if (hasMedia) 1f else 0f,
-                tween(280, easing = FastOutSlowInEasing)
-            )
+            else
+                sheetEntrance.animateTo(
+                    if (hasMedia) 1f else 0f,
+                    tween(280, easing = FastOutSlowInEasing),
+                )
         }
 
-        fun expand() { expandPlayer = true }
-        fun collapse() { expandPlayer = false }
+        fun expand() {
+            expandPlayer = true
+        }
+        fun collapse() {
+            expandPlayer = false
+        }
 
         BackHandler(enabled = showSheet && progress > 0f) { collapse() }
 
         val dragState = rememberDraggableState { delta ->
             dragExpansion = (dragExpansion - delta / collapsedTopPx).coerceIn(0f, 1f)
         }
-        val sheetDragModifier = Modifier.draggable(
-            state = dragState,
-            orientation = Orientation.Vertical,
-            startDragImmediately = sheetExpansion.isRunning,
-            onDragStarted = {
-                dragExpansion = sheetExpansion.value.coerceIn(0f, 1f)
-                isDragging = true
-                sheetExpansion.stop()
-            },
-            onDragStopped = { velocity ->
-                sheetExpansion.snapTo(dragExpansion)
-                isDragging = false
-                val flingThreshold = with(density) { 600.dp.toPx() }
-                expandPlayer = if (abs(velocity) > flingThreshold) velocity < 0f else dragExpansion > 0.5f
-                settleRequest++
-            }
-        )
+        val sheetDragModifier =
+            Modifier.draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                startDragImmediately = sheetExpansion.isRunning,
+                onDragStarted = {
+                    dragExpansion = sheetExpansion.value.coerceIn(0f, 1f)
+                    isDragging = true
+                    sheetExpansion.stop()
+                },
+                onDragStopped = { velocity ->
+                    sheetExpansion.snapTo(dragExpansion)
+                    isDragging = false
+                    val flingThreshold = with(density) { 600.dp.toPx() }
+                    expandPlayer =
+                        if (abs(velocity) > flingThreshold) velocity < 0f else dragExpansion > 0.5f
+                    settleRequest++
+                },
+            )
 
-        val downloadRepository = remember(context) { (context.applicationContext as OmniApp).downloadRepository }
+        val downloadRepository =
+            remember(context) { (context.applicationContext as OmniApp).downloadRepository }
         val snackbarState = remember { SnackbarHostState() }
         LaunchedEffect(downloadRepository) {
-            val announced = downloadRepository.downloads.value
-                .filter { it.status == DownloadStatus.COMPLETED }
-                .mapTo(mutableSetOf()) { it.id }
+            val announced =
+                downloadRepository.downloads.value
+                    .filter { it.status == DownloadStatus.COMPLETED }
+                    .mapTo(mutableSetOf()) { it.id }
             downloadRepository.downloads
                 .map { items -> items.filter { it.status == DownloadStatus.COMPLETED } }
                 .distinctUntilChanged()
@@ -253,24 +274,28 @@ fun OmniApp(isInPipMode: Boolean = false) {
                     val item = fresh.firstOrNull() ?: return@collect
                     snackbarState.currentSnackbarData?.dismiss()
                     scope.launch {
-                        val label = if (fresh.size == 1) item.title else "${fresh.size} downloads completed"
-                        val result = snackbarState.showSnackbar(
-                            message = label,
-                            actionLabel = "Play",
-                            withDismissAction = true,
-                            duration = SnackbarDuration.Short
-                        )
+                        val label =
+                            if (fresh.size == 1) item.title else "${fresh.size} downloads completed"
+                        val result =
+                            snackbarState.showSnackbar(
+                                message = label,
+                                actionLabel = "Play",
+                                withDismissAction = true,
+                                duration = SnackbarDuration.Short,
+                            )
                         if (result == SnackbarResult.ActionPerformed) {
                             item.outputPath?.let { path ->
-                                playerViewModel.play(DownloadedMedia(
-                                    id = item.id,
-                                    title = item.title,
-                                    filePath = path,
-                                    thumbnailUrl = item.thumbnailUrl,
-                                    isAudio = item.type == DownloadType.AUDIO,
-                                    author = item.author,
-                                    format = item.format
-                                ))
+                                playerViewModel.play(
+                                    DownloadedMedia(
+                                        id = item.id,
+                                        title = item.title,
+                                        filePath = path,
+                                        thumbnailUrl = item.thumbnailUrl,
+                                        isAudio = item.type == DownloadType.AUDIO,
+                                        author = item.author,
+                                        format = item.format,
+                                    )
+                                )
                                 expand()
                             }
                         }
@@ -285,56 +310,64 @@ fun OmniApp(isInPipMode: Boolean = false) {
             return@BoxWithConstraints
         }
         if (!settings.onboardingCompleted) {
-            OnboardingScreen(onComplete = { scope.launch { userPrefs.setOnboardingCompleted(true) } })
+            OnboardingScreen(
+                onComplete = { scope.launch { userPrefs.setOnboardingCompleted(true) } }
+            )
             return@BoxWithConstraints
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-
             Scaffold(
                 modifier = Modifier.fillMaxSize().layerBackdrop(contentBackdrop),
                 bottomBar = {
-                    val bottomPad = when {
-                        showNavBar && showSheet -> MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
-                        showNavBar -> NAV_BAR_HEIGHT + 8.dp
-                        else -> 0.dp
-                    }
+                    val bottomPad =
+                        when {
+                            showNavBar && showSheet -> MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
+                            showNavBar -> NAV_BAR_HEIGHT + 8.dp
+                            else -> 0.dp
+                        }
                     Spacer(modifier = Modifier.height(bottomPad).navigationBarsPadding())
-                }
+                },
             ) { innerPadding ->
                 LaunchedEffect(currentMedia, isPlaying) {
                     (context as? MainActivity)?.updatePiPParams(isVideo && isPlaying)
                 }
 
                 if (isInPipMode && isVideo) {
-                    val mediaController by playerViewModel.mediaController.collectAsStateWithLifecycle()
+                    val mediaController by
+                        playerViewModel.mediaController.collectAsStateWithLifecycle()
                     AndroidView(
                         factory = { ctx ->
-                            (android.view.LayoutInflater.from(ctx).inflate(R.layout.omni_player_view, null) as PlayerView).apply {
-                                player = mediaController
-                                useController = false
-                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            }
+                            (android.view.LayoutInflater.from(ctx)
+                                    .inflate(R.layout.omni_player_view, null) as PlayerView)
+                                .apply {
+                                    player = mediaController
+                                    useController = false
+                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
                         },
                         update = { it.player = mediaController },
                         onRelease = { it.player = null },
-                        modifier = Modifier.fillMaxSize().background(Color.Black)
+                        modifier = Modifier.fillMaxSize().background(Color.Black),
                     )
                 } else {
-                    Box(modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding())) {
+                    Box(
+                        modifier =
+                            Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding())
+                    ) {
                         OmniNavHost(
-                            navController    = navController,
-                            playerViewModel  = playerViewModel,
-                            onOpenPlayer     = { expand() }
+                            navController = navController,
+                            playerViewModel = playerViewModel,
+                            onOpenPlayer = { expand() },
                         )
                     }
                 }
             }
 
             LaunchedEffect(incomingMedia) {
-                if(incomingMedia!=null) {
-                    expandPlayer=false
-                    navController.navigate(Screen.Home.route) { launchSingleTop=true }
+                if (incomingMedia != null) {
+                    expandPlayer = false
+                    navController.navigate(Screen.Home.route) { launchSingleTop = true }
                 }
             }
 
@@ -345,7 +378,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = { collapse() }
+                            onClick = { collapse() },
                         )
                 )
             }
@@ -363,20 +396,35 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 ) {
                     LiquidNavigationBar(
                         backdrop = contentBackdrop,
-                        items = listOf(
-                            LiquidNavItem(Screen.Home.route, "Home", Icons.Rounded.Home),
-                            LiquidNavItem(Screen.Downloads.route, "Downloads", Icons.Rounded.Download),
-                            LiquidNavItem(Screen.Library.route, "Library", Icons.Rounded.VideoLibrary),
-                            LiquidNavItem(Screen.Favorites.route, "Favorites", Icons.Rounded.Favorite)
-                        ),
+                        items =
+                            listOf(
+                                LiquidNavItem(Screen.Home.route, "Home", Icons.Rounded.Home),
+                                LiquidNavItem(
+                                    Screen.Downloads.route,
+                                    "Downloads",
+                                    Icons.Rounded.Download,
+                                ),
+                                LiquidNavItem(
+                                    Screen.Library.route,
+                                    "Library",
+                                    Icons.Rounded.VideoLibrary,
+                                ),
+                                LiquidNavItem(
+                                    Screen.Favorites.route,
+                                    "Favorites",
+                                    Icons.Rounded.Favorite,
+                                ),
+                            ),
                         selectedRoute = currentRoute ?: Screen.Home.route,
                         onItemClick = { route ->
                             navController.navigate(route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
                                 launchSingleTop = true
                                 restoreState = true
                             }
-                        }
+                        },
                     )
                 }
             }
@@ -385,31 +433,37 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 PlayerSheet(
                     progress = progress,
                     expandedHeight = screenHeightDp,
+                    backdrop = contentBackdrop,
                     playerViewModel = playerViewModel,
                     onExpand = { expand() },
                     onCollapse = { collapse() },
                     dragModifier = sheetDragModifier,
-                    modifier = Modifier
-                        .offset { IntOffset(0, (collapsedTopPx * (1f - progress)).roundToInt()) }
-                        .padding(horizontal = lerp(16.dp, 0.dp, progress))
-                        .graphicsLayer {
-                            alpha = sheetEntrance.value
-                            translationY = (1f - sheetEntrance.value) * with(density) { 20.dp.toPx() }
-                        }
+                    modifier =
+                        Modifier.offset {
+                                IntOffset(0, (collapsedTopPx * (1f - progress)).roundToInt())
+                            }
+                            .padding(horizontal = lerp(16.dp, 0.dp, progress))
+                            .graphicsLayer {
+                                alpha = sheetEntrance.value
+                                translationY =
+                                    (1f - sheetEntrance.value) * with(density) { 20.dp.toPx() }
+                            },
                 )
             }
             if (!isInPipMode) {
                 SnackbarHost(
                     hostState = snackbarState,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(
-                            start = 12.dp,
-                            end = 12.dp,
-                            bottom = if (showSheet && progress > 0.5f) 12.dp
-                                else if (showSheet) MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
-                                else if (showNavBar) NAV_BAR_HEIGHT + 12.dp else 12.dp
-                        )
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(
+                                start = 12.dp,
+                                end = 12.dp,
+                                bottom =
+                                    if (showSheet && progress > 0.5f) 12.dp
+                                    else if (showSheet) MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
+                                    else if (showNavBar) NAV_BAR_HEIGHT + 12.dp else 12.dp,
+                            ),
                 ) { data ->
                     Snackbar(
                         action = {
@@ -422,17 +476,23 @@ fun OmniApp(isInPipMode: Boolean = false) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Dismiss")
                             }
                         },
-                        shape = RoundedCornerShape(20.dp)
+                        shape = RoundedCornerShape(20.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = "Download completed")
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = "Download completed",
+                            )
                             Spacer(Modifier.width(12.dp))
-                            Text(data.visuals.message, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                data.visuals.message,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
             }
-
         }
     }
 }
@@ -440,17 +500,18 @@ fun OmniApp(isInPipMode: Boolean = false) {
 @OptIn(UnstableApi::class)
 @Composable
 private fun PlayerSheet(
-    progress:        Float,
-    expandedHeight:  Dp,
+    progress: Float,
+    expandedHeight: Dp,
+    backdrop: Backdrop,
     playerViewModel: OmniPlayerViewModel,
-    onExpand:        () -> Unit,
-    onCollapse:      () -> Unit,
-    dragModifier:   Modifier,
-    modifier:        Modifier = Modifier
+    onExpand: () -> Unit,
+    onCollapse: () -> Unit,
+    dragModifier: Modifier,
+    modifier: Modifier = Modifier,
 ) {
     val cornerRadius = lerp(MINI_CORNER, 0.dp, progress)
-    val cardHeight   = lerp(MINI_PLAYER_HEIGHT, expandedHeight, progress)
-    val elevation    = lerp(6.dp, 0.dp, progress)
+    val cardHeight = lerp(MINI_PLAYER_HEIGHT, expandedHeight, progress)
+    val elevation = lerp(6.dp, 0.dp, progress)
 
     val miniAlpha = (1f - progress / 0.28f).coerceIn(0f, 1f)
     val fullAlpha = ((progress - 0.08f) / 0.72f).coerceIn(0f, 1f)
@@ -458,76 +519,102 @@ private fun PlayerSheet(
     val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
 
     val currentMedia by playerViewModel.currentMediaItem.collectAsStateWithLifecycle()
-    val isPlaying    by playerViewModel.isPlaying.collectAsStateWithLifecycle()
-    val position     by playerViewModel.currentPosition.collectAsStateWithLifecycle()
-    val duration     by playerViewModel.duration.collectAsStateWithLifecycle()
+    val isPlaying by playerViewModel.isPlaying.collectAsStateWithLifecycle()
+    val position by playerViewModel.currentPosition.collectAsStateWithLifecycle()
+    val duration by playerViewModel.duration.collectAsStateWithLifecycle()
 
+    val glassMini =
+        settings.appleMusicMode && !reduceMotion && Build.VERSION.SDK_INT >= 31 && progress < .02f
+    val glassTint = MaterialTheme.colorScheme.surface.copy(alpha = .45f)
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(cardHeight)
-            .then(dragModifier),
-        shape       = RoundedCornerShape(cornerRadius),
-        color       = MaterialTheme.colorScheme.surfaceContainer,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(cardHeight)
+                .then(if (settings.appleMusicMode && progress > .98f) Modifier else dragModifier),
+        shape = RoundedCornerShape(cornerRadius),
+        color = if (glassMini) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = elevation,
-        shadowElevation = elevation
+        shadowElevation = elevation,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-
+        Box(
+            modifier =
+                Modifier.fillMaxSize()
+                    .then(
+                        if (glassMini)
+                            Modifier.drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { RoundedCornerShape(cornerRadius) },
+                                effects = {
+                                    vibrancy()
+                                    blur(12.dp.toPx())
+                                    lens(18.dp.toPx(), 18.dp.toPx())
+                                },
+                                onDrawSurface = { drawRect(glassTint) },
+                            )
+                        else Modifier
+                    )
+        ) {
             if (fullAlpha > 0f) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(expandedHeight)
-                        .graphicsLayer { alpha = fullAlpha }
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .wrapContentHeight(Alignment.Top, unbounded = true)
+                            .height(expandedHeight)
+                            .graphicsLayer { alpha = fullAlpha }
                 ) {
                     com.omni.app.ui.player.OmniPlayerScreen(
-                        viewModel       = playerViewModel,
-                        onNavigateBack  = onCollapse
+                        viewModel = playerViewModel,
+                        onNavigateBack = onCollapse,
+                        dragModifier = dragModifier,
                     )
                 }
             }
 
             if (miniAlpha > 0f) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth().height(MINI_PLAYER_HEIGHT)
-                        .graphicsLayer { alpha = miniAlpha }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onExpand
-                        )
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .height(MINI_PLAYER_HEIGHT)
+                            .graphicsLayer { alpha = miniAlpha }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onExpand,
+                            )
                 ) {
-                    if (duration > 0) {
+                    if (duration > 0 && !settings.appleMusicMode) {
                         LinearProgressIndicator(
-                            progress = { (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .align(Alignment.TopStart),
-                            color        = MaterialTheme.colorScheme.primary,
-                            trackColor   = Color.Transparent
+                            progress = {
+                                (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                            },
+                            modifier =
+                                Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopStart),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = Color.Transparent,
                         )
                     }
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val artSize = lerp(48.dp, 56.dp, progress)
                         Crossfade(
                             targetState = currentMedia?.mediaMetadata?.artworkUri,
                             animationSpec = tween(if (reduceMotion) 0 else 220),
-                            label = "miniArtwork"
+                            label = "miniArtwork",
                         ) { artwork ->
                             AsyncImage(
                                 model = artwork,
                                 contentDescription = null,
-                                modifier = Modifier.size(artSize)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                contentScale = ContentScale.Crop
+                                modifier =
+                                    Modifier.size(artSize)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        ),
+                                contentScale = ContentScale.Crop,
                             )
                         }
 
@@ -539,59 +626,89 @@ private fun PlayerSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
                             )
                             val rawArtist = currentMedia?.mediaMetadata?.artist?.toString()
-                            val artist = when {
-                                rawArtist.isNullOrBlank() || rawArtist == "Audio" || rawArtist == "Video" ->
-                                    if (currentMedia?.mediaMetadata?.mediaType == MediaMetadata.MEDIA_TYPE_VIDEO) "Video" else "Audio"
-                                else -> rawArtist
-                            }
+                            val artist =
+                                when {
+                                    rawArtist.isNullOrBlank() ||
+                                        rawArtist == "Audio" ||
+                                        rawArtist == "Video" ->
+                                        if (
+                                            currentMedia?.mediaMetadata?.mediaType ==
+                                                MediaMetadata.MEDIA_TYPE_VIDEO
+                                        )
+                                            "Video"
+                                        else "Audio"
+                                    else -> rawArtist
+                                }
                             Text(
-                                text  = artist,
+                                text = artist,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 
-                        IconButton(onClick = { playerViewModel.playPrevious() }) {
-                            Icon(Icons.Rounded.SkipPrevious, "Previous track",
-                                modifier = Modifier.size(26.dp))
-                        }
+                        if (!settings.appleMusicMode)
+                            IconButton(onClick = { playerViewModel.playPrevious() }) {
+                                Icon(
+                                    Icons.Rounded.SkipPrevious,
+                                    "Previous track",
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
 
                         val playInteraction = remember { MutableInteractionSource() }
                         val playPressed by playInteraction.collectIsPressedAsState()
-                        val playScale by animateFloatAsState(
-                            targetValue = if (playPressed && !reduceMotion) 0.92f else 1f,
-                            animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 600f),
-                            label = "miniPlayPress"
-                        )
+                        val playScale by
+                            animateFloatAsState(
+                                targetValue = if (playPressed && !reduceMotion) 0.92f else 1f,
+                                animationSpec =
+                                    if (reduceMotion) snap()
+                                    else spring(dampingRatio = 1f, stiffness = 600f),
+                                label = "miniPlayPress",
+                            )
                         FilledTonalIconButton(
                             onClick = { playerViewModel.playPause() },
                             interactionSource = playInteraction,
-                            modifier = Modifier.size(44.dp).graphicsLayer {
-                                scaleX = playScale
-                                scaleY = playScale
-                            }
+                            colors =
+                                IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor =
+                                        if (settings.appleMusicMode) Color.Transparent
+                                        else MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor =
+                                        if (settings.appleMusicMode)
+                                            MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.onSecondaryContainer,
+                                ),
+                            modifier =
+                                Modifier.size(44.dp).graphicsLayer {
+                                    scaleX = playScale
+                                    scaleY = playScale
+                                },
                         ) {
                             Crossfade(
                                 targetState = isPlaying,
                                 animationSpec = tween(if (reduceMotion) 0 else 140),
-                                label = "miniPlayback"
+                                label = "miniPlayback",
                             ) { playing ->
                                 Icon(
                                     if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     contentDescription = if (playing) "Pause" else "Play",
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(28.dp),
                                 )
                             }
                         }
 
                         IconButton(onClick = { playerViewModel.playNext() }) {
-                            Icon(Icons.Rounded.SkipNext, "Next track",
-                                modifier = Modifier.size(26.dp))
+                            Icon(
+                                if (settings.appleMusicMode) Icons.Rounded.FastForward
+                                else Icons.Rounded.SkipNext,
+                                "Next track",
+                                modifier = Modifier.size(26.dp),
+                            )
                         }
                     }
                 }

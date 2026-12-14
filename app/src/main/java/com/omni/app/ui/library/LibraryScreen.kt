@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -52,7 +51,12 @@ fun LibraryScreen(
     onNavigateToPlayer: () -> Unit = {},
 ) {
     var showFolders by remember { mutableStateOf(false) }
-    if(showFolders) AlertDialog(onDismissRequest={showFolders=false}, confirmButton={TextButton(onClick={showFolders=false}){Text("Done")}}, text={com.omni.app.ui.library.FoldersPanel()})
+    if (showFolders)
+        AlertDialog(
+            onDismissRequest = { showFolders = false },
+            confirmButton = { TextButton(onClick = { showFolders = false }) { Text("Done") } },
+            text = { com.omni.app.ui.library.FoldersPanel() },
+        )
     val context = LocalContext.current
     val preferences = LocalOmniPreferences.current
     val scope = rememberCoroutineScope()
@@ -61,6 +65,8 @@ fun LibraryScreen(
     val playlistsFlow = remember(dao) { dao.observePlaylists() }
     val playlists by playlistsFlow.collectAsStateWithLifecycle(emptyList())
     val library by viewModel.scannedFiles.collectAsStateWithLifecycle()
+    var overview by
+        remember(preferences.appleMusicMode) { mutableStateOf(preferences.appleMusicMode) }
     var mode by remember { mutableStateOf("Tracks") }
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
@@ -96,7 +102,8 @@ fun LibraryScreen(
         }
     }
     fun play(media: List<DownloadedMedia>, index: Int = 0) {
-        val available = media.filter { com.omni.app.data.library.FolderLibrary.available(context, it.filePath) }
+        val available =
+            media.filter { com.omni.app.data.library.FolderLibrary.available(context, it.filePath) }
         if (available.isEmpty()) return
         val target = media.getOrNull(index)?.filePath
         playerViewModel.playAllMedia(
@@ -110,13 +117,18 @@ fun LibraryScreen(
             val uris =
                 ArrayList(
                     media
-                        .filter { com.omni.app.data.library.FolderLibrary.available(context, it.filePath) }
+                        .filter {
+                            com.omni.app.data.library.FolderLibrary.available(context, it.filePath)
+                        }
                         .map {
-                            if (com.omni.app.data.library.FolderLibrary.isDocument(it.filePath)) Uri.parse(it.filePath) else FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                File(it.filePath),
-                            )
+                            if (com.omni.app.data.library.FolderLibrary.isDocument(it.filePath))
+                                Uri.parse(it.filePath)
+                            else
+                                FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    File(it.filePath),
+                                )
                         }
                 )
             check(uris.isNotEmpty()) { "No available files to share" }
@@ -186,7 +198,11 @@ fun LibraryScreen(
                                         Uri.fromFile(File(it.filePath)).toString() == path
                                 }
                                     ?: library
-                                        .filter { com.omni.app.data.library.FolderLibrary.fileName(it.filePath) == File(path).name }
+                                        .filter {
+                                            com.omni.app.data.library.FolderLibrary.fileName(
+                                                it.filePath
+                                            ) == File(path).name
+                                        }
                                         .singleOrNull()
                             }
                             .distinctBy { it.filePath }
@@ -229,11 +245,20 @@ fun LibraryScreen(
     val visible = if (group == null) filtered else filtered.filter { groupKey(it) == group }
     val playlistMedia =
         entries.map { entry -> library.find { it.filePath == entry.filePath } ?: entry.media() }
-    BackHandler(enabled = selection.isNotEmpty() || group != null || playlistId != null) {
+    BackHandler(
+        enabled =
+            selection.isNotEmpty() ||
+                group != null ||
+                playlistId != null ||
+                (preferences.appleMusicMode && !overview)
+    ) {
         when {
             selection.isNotEmpty() -> selection = emptySet()
             playlistId != null -> playlistId = null
-            else -> group = null
+            else -> {
+                group = null
+                overview = true
+            }
         }
     }
 
@@ -250,16 +275,26 @@ fun LibraryScreen(
                                 ?: "Library",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        style =
+                            if (preferences.appleMusicMode) MaterialTheme.typography.headlineLarge
+                            else MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                     )
                 },
                 navigationIcon = {
-                    if (selection.isNotEmpty() || group != null || playlistId != null)
+                    if (
+                        selection.isNotEmpty() ||
+                            group != null ||
+                            playlistId != null ||
+                            (preferences.appleMusicMode && !overview)
+                    )
                         IconButton(
                             onClick = {
                                 if (selection.isNotEmpty()) selection = emptySet()
                                 else {
                                     group = null
                                     playlistId = null
+                                    overview = true
                                 }
                             }
                         ) {
@@ -276,7 +311,9 @@ fun LibraryScreen(
                     ) {
                         Icon(Icons.Rounded.Checklist, "Select tracks")
                     }
-                    IconButton(onClick = { showFolders = true }) { Icon(Icons.Rounded.FolderOpen, "Music folders") }
+                    IconButton(onClick = { showFolders = true }) {
+                        Icon(Icons.Rounded.FolderOpen, "Music folders")
+                    }
                     IconButton(onClick = { showSort = true }) { Icon(Icons.Rounded.Sort, "Sort") }
                     DropdownMenu(showSort, { showSort = false }) {
                         listOf("Recent", "Title", "Artist", "Duration").forEach { label ->
@@ -301,232 +338,247 @@ fun LibraryScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            OutlinedTextField(
-                query,
-                { query = it },
-                placeholder = { Text("Search tracks, artists or albums") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(20.dp),
-            )
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(listOf("Tracks", "Artists", "Albums", "Folders", "Playlists")) { label ->
-                    FilterChip(
-                        mode == label,
-                        {
-                            mode = label
-                            playlistId = null
-                        },
-                        label = { Text(label) },
-                    )
-                }
-            }
-            if (selection.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    IconButton(onClick = { play(selected) }) {
-                        Icon(Icons.Rounded.PlayArrow, "Play selected")
-                    }
-                    IconButton(onClick = { share(selected) }) {
-                        Icon(Icons.Rounded.Share, "Share selected")
-                    }
-                    IconButton(onClick = { adding = selected }) {
-                        Icon(Icons.Rounded.PlaylistAdd, "Add selected to playlist")
-                    }
-                    IconButton(onClick = { deleteSelection = true }) {
-                        Icon(Icons.Rounded.Delete, "Delete selected")
-                    }
-                }
-            } else if (mode != "Playlists") {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            if (overview && preferences.appleMusicMode) {
+                MusicLibraryOverview(
+                    library,
+                    onCategory = { label ->
+                        mode = label
+                        overview = false
+                    },
+                    onPlay = { media -> play(listOf(media)) },
+                )
+            } else {
+                OutlinedTextField(
+                    query,
+                    { query = it },
+                    placeholder = { Text("Search tracks, artists or albums") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(20.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf("All", "Audio", "Video").forEach { label ->
-                        FilterChip(filter == label, { filter = label }, label = { Text(label) })
-                    }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { play(visible) }, enabled = visible.isNotEmpty()) {
-                        Icon(Icons.Rounded.PlayArrow, "Play all")
+                    items(listOf("Tracks", "Artists", "Albums", "Folders", "Playlists")) { label ->
+                        FilterChip(
+                            mode == label,
+                            {
+                                mode = label
+                                playlistId = null
+                            },
+                            label = { Text(label) },
+                        )
                     }
                 }
-            }
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding =
-                    PaddingValues(start = 16.dp, end = 16.dp, bottom = 190.dp, top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (mode == "Playlists" && playlistId == null) {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            FilledTonalButton(
-                                onClick = {
-                                    renaming = false
-                                    playlistName = ""
-                                    playlistNameDialog = true
-                                }
-                            ) {
-                                Text("New playlist")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    importPicker.launch(
-                                        arrayOf("audio/*", "text/*", "application/octet-stream")
-                                    )
-                                }
-                            ) {
-                                Text("Import M3U")
-                            }
+                if (selection.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        IconButton(onClick = { play(selected) }) {
+                            Icon(Icons.Rounded.PlayArrow, "Play selected")
+                        }
+                        IconButton(onClick = { share(selected) }) {
+                            Icon(Icons.Rounded.Share, "Share selected")
+                        }
+                        IconButton(onClick = { adding = selected }) {
+                            Icon(Icons.Rounded.PlaylistAdd, "Add selected to playlist")
+                        }
+                        IconButton(onClick = { deleteSelection = true }) {
+                            Icon(Icons.Rounded.Delete, "Delete selected")
                         }
                     }
-                    if (playlists.isEmpty())
+                } else if (mode != "Playlists") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf("All", "Audio", "Video").forEach { label ->
+                            FilterChip(filter == label, { filter = label }, label = { Text(label) })
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { play(visible) }, enabled = visible.isNotEmpty()) {
+                            Icon(Icons.Rounded.PlayArrow, "Play all")
+                        }
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding =
+                        PaddingValues(start = 16.dp, end = 16.dp, bottom = 190.dp, top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (mode == "Playlists" && playlistId == null) {
                         item {
-                            Text(
-                                "Create a playlist to keep your favorite tracks together",
-                                modifier = Modifier.padding(16.dp),
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        renaming = false
+                                        playlistName = ""
+                                        playlistNameDialog = true
+                                    }
+                                ) {
+                                    Text("New playlist")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        importPicker.launch(
+                                            arrayOf("audio/*", "text/*", "application/octet-stream")
+                                        )
+                                    }
+                                ) {
+                                    Text("Import M3U")
+                                }
+                            }
+                        }
+                        if (playlists.isEmpty())
+                            item {
+                                Text(
+                                    "Create a playlist to keep your favorite tracks together",
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            }
+                        items(playlists, key = { it.id }) { list ->
+                            ListItem(
+                                headlineContent = { Text(list.name) },
+                                supportingContent = { Text("${list.trackCount} tracks") },
+                                leadingContent = { Icon(Icons.Rounded.QueueMusic, null) },
+                                modifier =
+                                    Modifier.combinedClickable(
+                                        onClick = { playlistId = list.id },
+                                        onLongClick = {
+                                            playlistId = list.id
+                                            playlistName = list.name
+                                            renaming = true
+                                            playlistNameDialog = true
+                                        },
+                                    ),
                             )
                         }
-                    items(playlists, key = { it.id }) { list ->
-                        ListItem(
-                            headlineContent = { Text(list.name) },
-                            supportingContent = { Text("${list.trackCount} tracks") },
-                            leadingContent = { Icon(Icons.Rounded.QueueMusic, null) },
-                            modifier =
-                                Modifier.combinedClickable(
-                                    onClick = { playlistId = list.id },
-                                    onLongClick = {
-                                        playlistId = list.id
-                                        playlistName = list.name
+                    } else if (mode == "Playlists") {
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(onClick = { play(playlistMedia) }) { Text("Play all") }
+                                TextButton(
+                                    onClick = {
+                                        exporting = entries
+                                        exportPicker.launch("${playlist?.name ?: "playlist"}.m3u")
+                                    }
+                                ) {
+                                    Text("Export")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        playlistName = playlist?.name.orEmpty()
                                         renaming = true
                                         playlistNameDialog = true
-                                    },
-                                ),
-                        )
-                    }
-                } else if (mode == "Playlists") {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = { play(playlistMedia) }) { Text("Play all") }
-                            TextButton(
-                                onClick = {
-                                    exporting = entries
-                                    exportPicker.launch("${playlist?.name ?: "playlist"}.m3u")
+                                    }
+                                ) {
+                                    Text("Rename")
                                 }
-                            ) {
-                                Text("Export")
-                            }
-                            TextButton(
-                                onClick = {
-                                    playlistName = playlist?.name.orEmpty()
-                                    renaming = true
-                                    playlistNameDialog = true
+                                IconButton(onClick = { deletePlaylist = true }) {
+                                    Icon(Icons.Rounded.Delete, "Delete playlist")
                                 }
-                            ) {
-                                Text("Rename")
-                            }
-                            IconButton(onClick = { deletePlaylist = true }) {
-                                Icon(Icons.Rounded.Delete, "Delete playlist")
                             }
                         }
-                    }
-                    if (entries.isEmpty())
-                        item {
-                            Text(
-                                "Add tracks from the library menu",
-                                modifier = Modifier.padding(16.dp),
+                        if (entries.isEmpty())
+                            item {
+                                Text(
+                                    "Add tracks from the library menu",
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            }
+                        items(entries.size, key = { entries[it].filePath }) { index ->
+                            val media = playlistMedia[index]
+                            PlaylistTrackRow(
+                                media,
+                                onPlay = { play(playlistMedia, index) },
+                                onMove = { offset ->
+                                    val id = playlistId ?: return@PlaylistTrackRow
+                                    runAction {
+                                        dao.move(
+                                            id,
+                                            index,
+                                            (index + offset).coerceIn(entries.indices),
+                                        )
+                                    }
+                                },
+                                onRemove = {
+                                    val id = playlistId ?: return@PlaylistTrackRow
+                                    runAction { dao.remove(id, media.filePath) }
+                                },
                             )
                         }
-                    items(entries.size, key = { entries[it].filePath }) { index ->
-                        val media = playlistMedia[index]
-                        PlaylistTrackRow(
-                            media,
-                            onPlay = { play(playlistMedia, index) },
-                            onMove = { offset ->
-                                val id = playlistId ?: return@PlaylistTrackRow
-                                runAction {
-                                    dao.move(id, index, (index + offset).coerceIn(entries.indices))
-                                }
-                            },
-                            onRemove = {
-                                val id = playlistId ?: return@PlaylistTrackRow
-                                runAction { dao.remove(id, media.filePath) }
-                            },
-                        )
-                    }
-                } else if (mode != "Tracks" && group == null) {
-                    items(grouped.keys.sorted(), key = { it }) { name ->
-                        val tracks = grouped.getValue(name)
-                        Surface(
-                            onClick = { group = name },
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                    } else if (mode != "Tracks" && group == null) {
+                        items(grouped.keys.sorted(), key = { it }) { name ->
+                            val tracks = grouped.getValue(name)
+                            Surface(
+                                onClick = { group = name },
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
                             ) {
-                                MediaCover(tracks.first(), Modifier.size(70.dp))
-                                Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                                    Text(
-                                        if (mode == "Folders") File(name).name else name,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        "${tracks.size} tracks",
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    MediaCover(tracks.first(), Modifier.size(70.dp))
+                                    Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                                        Text(
+                                            if (mode == "Folders") File(name).name else name,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "${tracks.size} tracks",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    Icon(Icons.Rounded.ChevronRight, null)
                                 }
-                                Icon(Icons.Rounded.ChevronRight, null)
                             }
                         }
-                    }
-                } else {
-                    if (visible.isEmpty())
-                        item {
-                            Text(
-                                if (library.isEmpty()) "Your downloaded media will appear here"
-                                else "No matching tracks",
-                                modifier = Modifier.padding(20.dp),
-                            )
-                        }
-                    items(visible, key = { it.id }) { media ->
-                        LibraryTrackRow(
-                            media = media,
-                            selected = media.id in selection,
-                            onClick = {
-                                if (selection.isEmpty()) play(visible, visible.indexOf(media))
-                                else
+                    } else {
+                        if (visible.isEmpty())
+                            item {
+                                Text(
+                                    if (library.isEmpty()) "Your downloaded media will appear here"
+                                    else "No matching tracks",
+                                    modifier = Modifier.padding(20.dp),
+                                )
+                            }
+                        items(visible, key = { it.id }) { media ->
+                            LibraryTrackRow(
+                                media = media,
+                                selected = media.id in selection,
+                                onClick = {
+                                    if (selection.isEmpty()) play(visible, visible.indexOf(media))
+                                    else
+                                        selection =
+                                            if (media.id in selection) selection - media.id
+                                            else selection + media.id
+                                },
+                                onSelect = {
                                     selection =
                                         if (media.id in selection) selection - media.id
                                         else selection + media.id
-                            },
-                            onSelect = {
-                                selection =
-                                    if (media.id in selection) selection - media.id
-                                    else selection + media.id
-                            },
-                            onMenu = { menuMedia = media },
-                            modifier =
-                                if (reduced) Modifier
-                                else
-                                    Modifier.animateItem(
-                                        placementSpec =
-                                            spring(
-                                                dampingRatio = 1f,
-                                                stiffness = Spring.StiffnessMedium,
-                                            )
-                                    ),
-                        )
+                                },
+                                onMenu = { menuMedia = media },
+                                modifier =
+                                    if (reduced) Modifier
+                                    else
+                                        Modifier.animateItem(
+                                            placementSpec =
+                                                spring(
+                                                    dampingRatio = 1f,
+                                                    stiffness = Spring.StiffnessMedium,
+                                                )
+                                        ),
+                            )
+                        }
                     }
                 }
             }
@@ -794,7 +846,14 @@ private fun PlaylistTrackRow(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        if (com.omni.app.data.library.FolderLibrary.available(androidx.compose.ui.platform.LocalContext.current, media.filePath)) media.author else "File unavailable",
+                        if (
+                            com.omni.app.data.library.FolderLibrary.available(
+                                androidx.compose.ui.platform.LocalContext.current,
+                                media.filePath,
+                            )
+                        )
+                            media.author
+                        else "File unavailable",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

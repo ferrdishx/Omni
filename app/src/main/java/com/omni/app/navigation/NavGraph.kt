@@ -55,7 +55,7 @@ fun OmniNavHost(
         }
     ) {
         composable(Screen.Home.route) {
-            HomeScreen(onSettingsClick = { navController.navigate(Screen.Settings.route) })
+            HomeScreen(onSettingsClick = { navController.navigate(Screen.Settings.route) }, playerViewModel=playerViewModel,onOpenPlayer=onOpenPlayer)
         }
         composable(Screen.Downloads.route) {
             DownloadsScreen(
