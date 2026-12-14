@@ -61,6 +61,7 @@ fun FavoritesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = {
                     if (searchActive) {
                         OutlinedTextField(
@@ -174,20 +175,15 @@ fun FavoritesScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(modifier = Modifier.size(80.dp), shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.FavoriteBorder, null, modifier = Modifier.size(40.dp),
-                                tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
+                    Icon(Icons.Rounded.FavoriteBorder, null, Modifier.size(46.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(20.dp))
                     Text(if (state.query.isNotBlank()) "No results for \"${state.query}\""
                     else "No favorites yet",
                         style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = if (state.query.isNotBlank()) "Try a different search"
-                        else "Tap ♡ on any item in your Library\nto save it here",
+                        else "Favorite a song or video to find it here.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

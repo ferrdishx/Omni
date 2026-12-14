@@ -71,7 +71,12 @@ fun DownloadsScreen(
     val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
     val visibleCompleted = remember(scannedFiles, activeDownloads) {
         val pendingIds = activeDownloads.mapTo(mutableSetOf()) { it.id }
-        scannedFiles.filter { it.id !in pendingIds }
+        // Omni jobs store a UUID. The folder scanners use the source path or URI as the ID.
+        scannedFiles.filter { media ->
+            media.id !in pendingIds &&
+                !com.omni.app.data.library.FolderLibrary.isDocument(media.filePath) &&
+                runCatching { java.util.UUID.fromString(media.id).toString() == media.id }.getOrDefault(false)
+        }
     }
     val dimensions = LocalOmniDimensions.current
 
@@ -182,7 +187,7 @@ fun DownloadsScreen(
                 }
             }
 
-            if (activeDownloads.isEmpty() && scannedFiles.isEmpty()) {
+            if (activeDownloads.isEmpty() && visibleCompleted.isEmpty()) {
                 item {
                     Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
                         Text("No downloads yet", color = Color.Gray)

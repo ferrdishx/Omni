@@ -348,21 +348,27 @@ fun LibraryScreen(
                     onPlay = { media -> play(listOf(media)) },
                 )
             } else {
-                OutlinedTextField(
+                TextField(
                     query,
                     { query = it },
                     placeholder = { Text("Search tracks, artists or albums") },
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                        unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    ),
                 )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(listOf("Tracks", "Artists", "Albums", "Folders", "Playlists")) { label ->
-                        FilterChip(
+                        com.omni.app.ui.components.MusicPill(
                             mode == label,
                             {
                                 mode = label
@@ -397,7 +403,7 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         listOf("All", "Audio", "Video").forEach { label ->
-                            FilterChip(filter == label, { filter = label }, label = { Text(label) })
+                            com.omni.app.ui.components.MusicPill(filter == label, { filter = label }, label = { Text(label) })
                         }
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = { play(visible) }, enabled = visible.isNotEmpty()) {

@@ -82,7 +82,6 @@ fun SoundControlsSheet(
                                     else "Effects bypassed · Adjust settings, then enable"
                                 "Playback" -> "Speed, pitch and sleep timer"
                                 "Transitions" -> "Crossfade curves and temporary filters"
-                                "Appearance" -> "Player layouts and motion"
                                 else -> "Phone and SD card music folders"
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -93,9 +92,8 @@ fun SoundControlsSheet(
             }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("Equalizer", "Playback", "Transitions", "Appearance", "Folders")) { label ->
-                        FilterChip(section == label, { section = label }, label = { Text(label) },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                    items(listOf("Equalizer", "Playback", "Transitions", "Folders")) { label ->
+                        com.omni.app.ui.components.MusicPill(section == label, { section = label }, label = { Text(label) })
                     }
                 }
             }
@@ -116,10 +114,9 @@ fun SoundControlsSheet(
                             listOf("Flat", "Bass", "Vocal", "Treble", "Warm") +
                                 state.customPresets.keys
                         ) { name ->
-                            FilterChip(
+                            com.omni.app.ui.components.MusicPill(
                                 selected = state.preset == name,
                                 onClick = { SoundEngine.setPreset(name) },
-                                enabled = true,
                                 label = { Text(name) },
                             )
                         }
@@ -249,7 +246,6 @@ fun SoundControlsSheet(
                 }
             }
             if (section == "Transitions") item { TransitionsPanel() }
-            if (section == "Appearance") item { AppearancePanel() }
             if (section == "Folders") item { com.omni.app.ui.library.FoldersPanel() }
         }
     }

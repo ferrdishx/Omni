@@ -40,7 +40,7 @@ fun LiquidNavigationBar(
             onTabSelected = { index -> onItemClick(items[index].route) },
             backdrop = backdrop!!,
             tabsCount = items.size,
-            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         ) {
             items.forEachIndexed { index, item ->
                 LiquidBottomTab(
@@ -50,7 +50,7 @@ fun LiquidNavigationBar(
                     Icon(
                         item.icon,
                         null,
-                        Modifier.size(24.dp),
+                        Modifier.size(22.dp),
                         tint =
                             if (index == selectedIndex) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1,6 +1,11 @@
 package com.omni.app.ui.home
 
 import androidx.compose.animation.*
+import androidx.compose.ui.graphics.RectangleShape
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -166,6 +172,14 @@ fun HomeScreen(
                 IconButton(onClick = onSettingsClick) { Icon(Icons.Rounded.Settings, "Settings") }
             }
 
+            val searchRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+            val focusRequested by HomeSearchFocus.pending.collectAsState()
+            LaunchedEffect(focusRequested) {
+                if (focusRequested) {
+                    searchRequester.requestFocus()
+                    HomeSearchFocus.pending.value = false
+                }
+            }
             OutlinedTextField(
                 value = urlText,
                 onValueChange = { newValue ->
@@ -177,7 +191,7 @@ fun HomeScreen(
                         else               -> { showOptions = false; searchViewModel.search(newValue) }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.gridSpacing * 1.5f).graphicsLayer(scaleX = searchScale, scaleY = searchScale).onFocusChanged { isSearchFocused = it.isFocused },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.gridSpacing * 1.5f).graphicsLayer(scaleX = searchScale, scaleY = searchScale).focusRequester(searchRequester).onFocusChanged { isSearchFocused = it.isFocused },
                 placeholder = { Text("Search or paste link…") },
                 leadingIcon = {
                     Crossfade(
@@ -279,12 +293,26 @@ fun HomeScreen(
                     when {
                         searching && results.isEmpty() -> { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeCap = androidx.compose.ui.graphics.StrokeCap.Round) } }
                         results.isNotEmpty() && !url -> {
-                            LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
-                                items(results, key = { it.id }) { result ->
-                                    SearchListItem(
-                                        result = result,
-                                        onClick = { urlText = result.url; showOptions = true; focusManager.clearFocus() }
-                                    )
+                            val resultsBackdrop = rememberLayerBackdrop()
+                            val tint = MaterialTheme.colorScheme.background.copy(alpha = .32f)
+                            Box(Modifier.fillMaxSize()) {
+                                LazyColumn(modifier = Modifier.fillMaxSize().layerBackdrop(resultsBackdrop), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 12.dp, bottom = 176.dp)) {
+                                    items(results, key = { it.id }) { result ->
+                                        SearchListItem(
+                                            result = result,
+                                            onClick = { urlText = result.url; showOptions = true; focusManager.clearFocus() }
+                                        )
+                                    }
+                                }
+                                if (android.os.Build.VERSION.SDK_INT >= 31 && !isLowPerf && !settings.reduceAnimations) {
+                                    for (edge in listOf(Alignment.TopCenter, Alignment.BottomCenter)) {
+                                        Box(Modifier.align(edge).fillMaxWidth().height(20.dp).drawBackdrop(
+                                            backdrop = resultsBackdrop,
+                                            shape = { RectangleShape },
+                                            effects = { blur(12.dp.toPx()) },
+                                            onDrawSurface = { drawRect(tint) },
+                                        ))
+                                    }
                                 }
                             }
                         }
@@ -593,4 +621,9 @@ fun PasteButton(
     ) {
         Icon(Icons.Rounded.ContentPaste, null, modifier = Modifier.size(dimensions.iconSize * 0.75f)); Spacer(Modifier.width(8.dp)); Text("Paste link")
     }
+}
+
+internal object HomeSearchFocus {
+    val pending = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun request() { pending.value = true }
 }

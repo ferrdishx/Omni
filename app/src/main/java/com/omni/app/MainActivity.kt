@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
 
 private val MINI_PLAYER_HEIGHT = 68.dp
 private val NAV_BAR_HEIGHT = 80.dp // LiquidNavigationBar approx height
-private val MINI_CORNER = 20.dp
+private val MINI_CORNER = 36.dp
 
 class MainActivity : ComponentActivity() {
 
@@ -395,8 +395,10 @@ fun OmniApp(isInPipMode: Boolean = false) {
                         }
                         .navigationBarsPadding()
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     LiquidNavigationBar(
                         backdrop = contentBackdrop,
+                        modifier = Modifier.weight(1f),
                         items =
                             listOf(
                                 LiquidNavItem(Screen.Home.route, "Home", Icons.Rounded.Home),
@@ -427,6 +429,27 @@ fun OmniApp(isInPipMode: Boolean = false) {
                             }
                         },
                     )
+                        val searchShape = RoundedCornerShape(50)
+                        val searchGlass = if (Build.VERSION.SDK_INT >= 31 && settings.glassNavigation && !reduceMotion) {
+                            Modifier.drawBackdrop(
+                                backdrop = contentBackdrop,
+                                shape = { searchShape },
+                                effects = { vibrancy(); blur(12.dp.toPx()); lens(18.dp.toPx(), 18.dp.toPx()) },
+                                onDrawSurface = { drawRect(backdropBackground.copy(alpha = .48f)) },
+                            )
+                        } else Modifier.background(MaterialTheme.colorScheme.surfaceContainer, searchShape)
+                        IconButton(
+                            onClick = {
+                                com.omni.app.ui.home.HomeSearchFocus.request()
+                                navController.navigate(Screen.Home.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            modifier = Modifier.padding(end = 12.dp).size(54.dp).then(searchGlass),
+                        ) { Icon(Icons.Rounded.Search, "Search", Modifier.size(26.dp)) }
+                    }
                 }
             }
 
@@ -528,7 +551,7 @@ private fun PlayerSheet(
 
     val glassMini =
         settings.appleMusicMode && !reduceMotion && Build.VERSION.SDK_INT >= 31 && progress < .02f
-    val glassTint = MaterialTheme.colorScheme.surface.copy(alpha = .72f)
+    val glassTint = MaterialTheme.colorScheme.surface.copy(alpha = .48f)
     Surface(
         modifier =
             modifier
@@ -550,8 +573,8 @@ private fun PlayerSheet(
                                 shape = { RoundedCornerShape(cornerRadius) },
                                 effects = {
                                     vibrancy()
-                                    blur(12.dp.toPx())
-                                    lens(18.dp.toPx(), 18.dp.toPx())
+                                    blur(18.dp.toPx())
+                                    lens(24.dp.toPx(), 20.dp.toPx())
                                 },
                                 onDrawSurface = { drawRect(glassTint) },
                             )
@@ -701,17 +724,17 @@ private fun PlayerSheet(
                                 Icon(
                                     if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     contentDescription = if (playing) "Pause" else "Play",
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(36.dp),
                                 )
                             }
                         }
 
-                        IconButton(onClick = { playerViewModel.playNext() }) {
+                        IconButton(onClick = { playerViewModel.playNext() }, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 if (settings.appleMusicMode) Icons.Rounded.FastForward
                                 else Icons.Rounded.SkipNext,
                                 "Next track",
-                                modifier = Modifier.size(26.dp),
+                                modifier = Modifier.size(34.dp),
                             )
                         }
                     }

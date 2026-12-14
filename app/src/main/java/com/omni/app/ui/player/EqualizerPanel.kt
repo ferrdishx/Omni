@@ -89,10 +89,9 @@ private fun BandFader(
     onChange: (Float) -> Unit,
 ) {
     val latestOnChange by rememberUpdatedState(onChange)
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = MaterialTheme.colorScheme.onSurface.copy(alpha = .62f)
     val track = MaterialTheme.colorScheme.outlineVariant
-    val thumb = MaterialTheme.colorScheme.surfaceContainerHigh
-    val foreground = MaterialTheme.colorScheme.onSurface
+    val thumb = MaterialTheme.colorScheme.onSurface
     Column(
         Modifier.width(width),
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
@@ -100,7 +99,7 @@ private fun BandFader(
         Text(String.format(Locale.US, "%+.1f", value), fontSize = 10.sp)
         Canvas(
             Modifier.fillMaxWidth()
-                .height(290.dp)
+                .height(220.dp)
                 .semantics {
                     contentDescription = "$label band"
                     progressBarRangeInfo = ProgressBarRangeInfo(value, range)
@@ -134,19 +133,7 @@ private fun BandFader(
                 bottom - (value - range.start) / (range.endInclusive - range.start) * (bottom - top)
             drawLine(track, Offset(x, top), Offset(x, bottom), 3.dp.toPx())
             drawLine(primary, Offset(x, bottom), Offset(x, y), 3.dp.toPx())
-            val half = 13.dp.toPx()
-            drawRoundRect(
-                thumb,
-                Offset(x - half, y - 18.dp.toPx()),
-                androidx.compose.ui.geometry.Size(half * 2, 36.dp.toPx()),
-                androidx.compose.ui.geometry.CornerRadius(half),
-            )
-            drawLine(
-                foreground,
-                Offset(x - 5.dp.toPx(), y),
-                Offset(x + 5.dp.toPx(), y),
-                3.dp.toPx(),
-            )
+            drawCircle(thumb, radius = 8.dp.toPx(), center = Offset(x, y))
         }
         Text(label, fontSize = 12.sp)
     }
