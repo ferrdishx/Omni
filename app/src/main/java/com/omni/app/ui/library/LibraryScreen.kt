@@ -567,11 +567,6 @@ fun LibraryScreen(
                                             if (media.id in selection) selection - media.id
                                             else selection + media.id
                                 },
-                                onSelect = {
-                                    selection =
-                                        if (media.id in selection) selection - media.id
-                                        else selection + media.id
-                                },
                                 onMenu = { menuMedia = media },
                                 modifier =
                                     if (reduced) Modifier
@@ -592,40 +587,21 @@ fun LibraryScreen(
     }
     menuMedia?.let { media ->
         val isFavorite by favoriteViewModel.isFavorite(media.id).collectAsStateWithLifecycle(false)
-        ModalBottomSheet(onDismissRequest = { menuMedia = null }) {
-            Column(
-                Modifier.padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 24.dp)
-            ) {
-                Text(media.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                listOf(
-                        "Play next" to { playerViewModel.playNext(media) },
-                        "Add to queue" to { playerViewModel.addToQueue(media) },
-                        "Add to playlist" to { adding = listOf(media) },
-                        (if (isFavorite) "Remove from favorites" else "Add to favorites") to
-                            {
-                                favoriteViewModel.toggle(media)
-                            },
-                        "Edit information" to { editing = media },
-                        "Share file" to { share(listOf(media)) },
-                        "Delete file" to
-                            {
-                                selection = setOf(media.id)
-                                deleteSelection = true
-                            },
-                    )
-                    .forEach { (label, action) ->
-                        TextButton(
-                            onClick = {
-                                menuMedia = null
-                                action()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(label)
-                        }
-                    }
-            }
-        }
+        val actions = listOf(
+            "Play next" to { playerViewModel.playNext(media) },
+            "Add to queue" to { playerViewModel.addToQueue(media) },
+            "Add to playlist" to { adding = listOf(media) },
+            (if (isFavorite) "Remove from favorites" else "Add to favorites") to
+                { favoriteViewModel.toggle(media) },
+            "Edit information" to { editing = media },
+            "Share file" to { share(listOf(media)) },
+            "Select track" to { selection = selection + media.id },
+            "Delete file" to {
+                selection = setOf(media.id)
+                deleteSelection = true
+            },
+        )
+        TrackContextMenu(media, actions, reduced, onClose = { menuMedia = null })
     }
     editing?.let { media ->
         MetadataEditorDialog(
@@ -763,12 +739,12 @@ private fun LibraryTrackRow(
     media: DownloadedMedia,
     selected: Boolean,
     onClick: () -> Unit,
-    onSelect: () -> Unit,
+
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.combinedClickable(onClick = onClick, onLongClick = onSelect),
+        modifier = modifier.combinedClickable(onClick = onClick, onLongClick = onMenu),
         shape = RoundedCornerShape(18.dp),
         color =
             if (selected) MaterialTheme.colorScheme.primaryContainer
