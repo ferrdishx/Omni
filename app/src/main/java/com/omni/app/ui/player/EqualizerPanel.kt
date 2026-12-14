@@ -26,7 +26,7 @@ fun EqualizerPanel(state: SoundEngine.State, sampleRate: Int) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val bandWidth = (maxWidth / 11).coerceAtLeast(30.dp)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                BandFader("Preamp", state.preamp, -12f..0f, bandWidth, SoundEngine::setPreamp)
+                BandFader("Preamp", state.preamp, -12f..0f, maxOf(bandWidth, 64.dp), SoundEngine::setPreamp)
                 state.centers.forEachIndexed { index, hz ->
                     BandFader(
                         if (hz >= 1000) "${hz / 1000}K" else "$hz",

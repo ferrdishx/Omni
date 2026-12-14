@@ -439,7 +439,7 @@ fun CompletedMediaItem(
     }
     val completionTint by animateColorAsState(
         targetValue = if (fresh) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+            else androidx.compose.ui.graphics.Color.Transparent,
         animationSpec = tween(if (reduceMotion) 0 else 650),
         label = "completedHighlight"
     )
@@ -451,7 +451,7 @@ fun CompletedMediaItem(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = RoundedCornerShape(dimensions.cornerRadius),
         colors = CardDefaults.cardColors(containerColor = completionTint),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+        border = null
     ) {
         Row(
             modifier = Modifier.padding(dimensions.itemPadding),
@@ -524,7 +524,7 @@ fun CompletedMediaItem(
                     fontSize = (if (isCompact) 13.sp else 14.sp) * dimensions.titleSize
                 )
                 Text(
-                    if (media.isAudio) "Audio" else "Video",
+                    media.author.takeUnless { it.isBlank() || it.equals("Unknown", true) } ?: media.format,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray,
                     fontSize = (if (isCompact) 11.sp else 12.sp) * dimensions.titleSize
@@ -543,9 +543,9 @@ fun CompletedMediaItem(
             Box {
                 IconButton(onClick = { showMenu = true }, modifier = Modifier.size(dimensions.iconSize * 1.5f)) {
                     Icon(
-                        Icons.Rounded.CheckCircle,
+                        Icons.Rounded.MoreHoriz,
                         contentDescription = "Options",
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(dimensions.iconSize)
                     )
                 }

@@ -62,6 +62,8 @@ fun SoundControlsSheet(
         )
     ModalBottomSheet(
         onDismissRequest = onClose,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         LazyColumn(
@@ -90,20 +92,11 @@ fun SoundControlsSheet(
                 }
             }
             item {
-                ScrollableTabRow(
-                    selectedTabIndex =
-                        listOf("Equalizer", "Playback", "Transitions", "Appearance", "Folders")
-                            .indexOf(section),
-                    edgePadding = 0.dp,
-                ) {
-                    listOf("Equalizer", "Playback", "Transitions", "Appearance", "Folders")
-                        .forEach { label ->
-                            Tab(
-                                selected = section == label,
-                                onClick = { section = label },
-                                text = { Text(label) },
-                            )
-                        }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Equalizer", "Playback", "Transitions", "Appearance", "Folders")) { label ->
+                        FilterChip(section == label, { section = label }, label = { Text(label) },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                    }
                 }
             }
             if (section == "Equalizer") {

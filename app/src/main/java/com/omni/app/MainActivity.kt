@@ -212,7 +212,8 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val showSheet = hasMedia && !hideBottomArea && !isInPipMode
         val showNavBar = !hideBottomArea && !isInPipMode
 
-        LaunchedEffect(hasMedia, expandPlayer, settleRequest, reduceMotion) {
+        LaunchedEffect(hasMedia, expandPlayer, settleRequest, reduceMotion, isDragging) {
+            if (isDragging) return@LaunchedEffect
             val target = if (hasMedia && expandPlayer) 1f else 0f
             if (reduceMotion) sheetExpansion.snapTo(target)
             else sheetExpansion.animateTo(target, spring(dampingRatio = 1f, stiffness = 340f))
@@ -250,10 +251,10 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 },
                 onDragStopped = { velocity ->
                     sheetExpansion.snapTo(dragExpansion)
-                    isDragging = false
                     val flingThreshold = with(density) { 600.dp.toPx() }
                     expandPlayer =
                         if (abs(velocity) > flingThreshold) velocity < 0f else dragExpansion > 0.5f
+                    isDragging = false
                     settleRequest++
                 },
             )
@@ -432,6 +433,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
             if (showSheet) {
                 PlayerSheet(
                     progress = progress,
+                    dragging = isDragging,
                     expandedHeight = screenHeightDp,
                     backdrop = contentBackdrop,
                     playerViewModel = playerViewModel,
@@ -501,6 +503,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
 @Composable
 private fun PlayerSheet(
     progress: Float,
+    dragging: Boolean,
     expandedHeight: Dp,
     backdrop: Backdrop,
     playerViewModel: OmniPlayerViewModel,
@@ -525,15 +528,15 @@ private fun PlayerSheet(
 
     val glassMini =
         settings.appleMusicMode && !reduceMotion && Build.VERSION.SDK_INT >= 31 && progress < .02f
-    val glassTint = MaterialTheme.colorScheme.surface.copy(alpha = .45f)
+    val glassTint = MaterialTheme.colorScheme.surface.copy(alpha = .72f)
     Surface(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(cardHeight)
-                .then(if (settings.appleMusicMode && progress > .98f) Modifier else dragModifier),
+                .height(cardHeight),
         shape = RoundedCornerShape(cornerRadius),
         color = if (glassMini) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = elevation,
         shadowElevation = elevation,
     ) {
@@ -555,7 +558,7 @@ private fun PlayerSheet(
                         else Modifier
                     )
         ) {
-            if (fullAlpha > 0f) {
+            if (fullAlpha > 0f || dragging) {
                 Box(
                     modifier =
                         Modifier.fillMaxWidth()
@@ -571,11 +574,12 @@ private fun PlayerSheet(
                 }
             }
 
-            if (miniAlpha > 0f) {
+            if (miniAlpha > 0f || dragging) {
                 Box(
                     modifier =
                         Modifier.fillMaxWidth()
                             .height(MINI_PLAYER_HEIGHT)
+                            .then(dragModifier)
                             .graphicsLayer { alpha = miniAlpha }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },

@@ -125,6 +125,7 @@ fun OmniPlayerScreen(
 
     val defaultBg = if (isDark) Color(0xFF0F0F14) else Color(0xFFF5F5F7)
     var dominantColor by remember { mutableStateOf(defaultBg) }
+    var vibrantColor by remember { mutableStateOf(Color(0xFF663346)) }
     val artworkUri = currentMediaItem?.mediaMetadata?.artworkUri
     val density = LocalDensity.current
     var artworkDragging by remember { mutableStateOf(false) }
@@ -149,6 +150,7 @@ fun OmniPlayerScreen(
                 val swatch  = palette.darkVibrantSwatch
                     ?: palette.dominantSwatch
                     ?: palette.darkMutedSwatch
+                vibrantColor = palette.vibrantSwatch?.let { Color(it.rgb) } ?: defaultBg
                 swatch?.let { dominantColor = Color(it.rgb).copy(alpha = 1f) }
             }
         } catch (_: Exception) {}
@@ -192,7 +194,7 @@ fun OmniPlayerScreen(
     }
 
     if(settings.appleMusicMode && !isVideo) {
-        MusicStylePlayer(viewModel,animDominant,reduceMotion,onNavigateBack,dragModifier)
+        MusicStylePlayer(viewModel,animDominant,reduceMotion,onNavigateBack,dragModifier,vibrantColor)
         return
     }
 

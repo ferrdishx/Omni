@@ -56,6 +56,7 @@ fun MusicStylePlayer(
     reduced: Boolean,
     onClose: () -> Unit,
     handleModifier: Modifier = Modifier,
+    accent: Color = Color(0xFF663346),
 ) {
     val metadata by viewModel.mediaMetadata.collectAsStateWithLifecycle()
     val item by viewModel.currentMediaItem.collectAsStateWithLifecycle()
@@ -90,6 +91,7 @@ fun MusicStylePlayer(
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF191B1A))) {
         val compact = maxHeight < 650.dp
         Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
+            ArtworkGlow(background, accent, reduced || !playing)
             Crossfade(
                 artwork,
                 animationSpec = tween(if (reduced) 0 else 850),
@@ -111,8 +113,8 @@ fun MusicStylePlayer(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                background.copy(alpha = .65f),
-                                Color(0xFF121918).copy(alpha = .94f),
+                                background.copy(alpha = .40f),
+                                Color(0xFF121918).copy(alpha = .80f),
                             )
                         )
                     )
@@ -132,7 +134,7 @@ fun MusicStylePlayer(
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
-                        Modifier.size(42.dp, 5.dp)
+                        Modifier.size(36.dp, 5.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = .35f))
                     )
@@ -193,7 +195,7 @@ fun MusicStylePlayer(
                         ) {
                             val coverScale by
                                 animateFloatAsState(
-                                    if (playing || reduced) 1f else .94f,
+                                    if (playing || reduced) 1f else .88f,
                                     if (reduced) snap() else spring(.9f, 250f),
                                     label = "Cover pause",
                                 )
@@ -375,33 +377,28 @@ fun MusicStylePlayer(
             },
             confirmButton = { TextButton(onClick = { timer = false }) { Text("Cancel") } },
         )
-    if (output)
-        AlertDialog(
-            onDismissRequest = { output = false },
-            title = { Text("Audio output") },
-            text = {
-                Column {
-                    Text("Playback uses the output selected by Android.")
-                    TextButton(
-                        onClick = {
-                            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-                            output = false
-                        }
-                    ) {
-                        Text("Bluetooth devices")
-                    }
-                    TextButton(
-                        onClick = {
-                            context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
-                            output = false
-                        }
-                    ) {
-                        Text("Sound settings")
-                    }
+    if (output) ModalBottomSheet(
+        onDismissRequest = { output = false },
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 20.dp)) {
+            Text("Audio output", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            listOf("Bluetooth devices" to Settings.ACTION_BLUETOOTH_SETTINGS,
+                "Sound settings" to Settings.ACTION_SOUND_SETTINGS).forEach { (label, action) ->
+                Row(Modifier.fillMaxWidth().clickable {
+                    runCatching { context.startActivity(Intent(action)) }
+                    output = false
+                }.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.weight(1f))
+                    Icon(Icons.Rounded.ChevronRight, null)
                 }
-            },
-            confirmButton = { TextButton(onClick = { output = false }) { Text("Done") } },
-        )
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+            }
+            TextButton(onClick = { output = false }) { Text("Done") }
+        }
+    }
 }
 
 @Composable
@@ -465,21 +462,25 @@ private fun MusicIcon(
                 }
                 .then(glass),
     ) {
-        Icon(
-            icon,
-            label,
-            Modifier.size(if (large) 42.dp else 26.dp),
-            tint = Color.White.copy(alpha = if (large || selected) 1f else .65f),
-        )
+        val glyph = when (icon) {
+            Icons.Rounded.FormatQuote -> com.omni.app.R.drawable.ic_lucide_message_square_quote
+            Icons.Rounded.SpeakerGroup -> com.omni.app.R.drawable.ic_lucide_radio
+            Icons.AutoMirrored.Rounded.PlaylistPlay -> com.omni.app.R.drawable.ic_lucide_list_music
+            else -> null
+        }
+        val tint = Color.White.copy(alpha = if (large || selected) 1f else .65f)
+        val size = Modifier.size(if (large) 42.dp else 26.dp)
+        if (glyph == null) Icon(icon, label, size, tint = tint)
+        else Icon(androidx.compose.ui.res.painterResource(glyph), label, size, tint = tint)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ThinTrack(state: SliderState) {
+private fun ThinTrack(state: SliderState, engaged: Boolean = false) {
     SliderDefaults.Track(
         sliderState = state,
-        modifier = Modifier.height(5.dp),
+        modifier = Modifier.height(if (engaged) 8.dp else 5.dp),
         colors =
             SliderDefaults.colors(
                 activeTrackColor = Color.White.copy(alpha = .8f),
@@ -522,7 +523,7 @@ private fun MusicSeekBar(position: Long, duration: Long, key: String?, onSeek: (
                 drag = null
             },
             thumb = { Box(Modifier.size(0.dp)) },
-            track = { state -> ThinTrack(state) },
+            track = { state -> ThinTrack(state, drag != null) },
             colors =
                 SliderDefaults.colors(
                     activeTrackColor = Color.White,
@@ -530,10 +531,10 @@ private fun MusicSeekBar(position: Long, duration: Long, key: String?, onSeek: (
                 ),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(musicTime(shown), fontSize = 11.sp, color = Color.White.copy(alpha = .5f))
+            Text(musicTime(shown), fontSize = 11.sp, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = Color.White.copy(alpha = .5f))
             Text(
                 "−" + musicTime((duration - shown).coerceAtLeast(0)),
-                fontSize = 11.sp,
+                fontSize = 11.sp, style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = Color.White.copy(alpha = .5f),
             )
         }
@@ -543,4 +544,21 @@ private fun MusicSeekBar(position: Long, duration: Long, key: String?, onSeek: (
 private fun musicTime(time: Long): String {
     val seconds = time.coerceAtLeast(0) / 1000
     return "%d:%02d".format(seconds / 60, seconds % 60)
+}
+
+@Composable
+private fun ArtworkGlow(dominant: Color, accent: Color, still: Boolean) {
+    val phase = if (still) remember { mutableFloatStateOf(.3f) } else
+        rememberInfiniteTransition(label = "Artwork glow").animateFloat(
+            .1f, .9f, infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Reverse),
+            label = "Glow position",
+        )
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        drawRect(dominant)
+        drawRect(Brush.radialGradient(
+            listOf(accent.copy(alpha = .75f), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(size.width * phase.value, size.height * .25f),
+            radius = size.maxDimension * .75f,
+        ))
+    }
 }

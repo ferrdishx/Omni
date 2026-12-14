@@ -44,7 +44,6 @@ object PreferenceKeys {
     val DOWNLOAD_PATH = stringPreferencesKey("download_path")
     val OUTPUT_TEMPLATE = stringPreferencesKey("output_template")
 
-    val APPLE_MUSIC_MODE = booleanPreferencesKey("apple_music_mode")
     val GLASS_NAVIGATION = booleanPreferencesKey("glass_navigation")
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val ACCENT_COLOR = stringPreferencesKey("accent_color")
@@ -87,7 +86,7 @@ data class OmniPreferences(
     val concurrentDownloads: Int = 2,
     val downloadPath: String = "Downloads/Omni",
     val outputTemplate: String = "%(title)s.%(ext)s",
-    val appleMusicMode: Boolean = false,
+    val appleMusicMode: Boolean = true,
     val glassNavigation: Boolean = true,
     val themeMode: String = "System default",
     val accentColor: String = "Blue",
@@ -139,7 +138,7 @@ class UserPreferences(private val context: Context) {
                 concurrentDownloads = prefs[PreferenceKeys.CONCURRENT_DL] ?: 2,
                 downloadPath = prefs[PreferenceKeys.DOWNLOAD_PATH] ?: "Downloads/Omni",
                 outputTemplate = prefs[PreferenceKeys.OUTPUT_TEMPLATE] ?: "%(title)s.%(ext)s",
-                appleMusicMode = prefs[PreferenceKeys.APPLE_MUSIC_MODE] ?: false,
+                appleMusicMode = true,
                 glassNavigation = prefs[PreferenceKeys.GLASS_NAVIGATION] ?: true,
                 themeMode = prefs[PreferenceKeys.THEME_MODE] ?: "System default",
                 accentColor = prefs[PreferenceKeys.ACCENT_COLOR] ?: "Blue",
@@ -155,7 +154,6 @@ class UserPreferences(private val context: Context) {
             )
         }
 
-    suspend fun setAppleMusicMode(v: Boolean) = save(PreferenceKeys.APPLE_MUSIC_MODE, v)
 
     suspend fun setVideoQuality(v: String) = save(PreferenceKeys.VIDEO_QUALITY, v)
 

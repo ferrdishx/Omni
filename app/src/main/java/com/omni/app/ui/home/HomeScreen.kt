@@ -162,37 +162,8 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val infiniteTransition = rememberInfiniteTransition(label = "betaAnim")
-                val badgeAlpha by infiniteTransition.animateFloat(
-                    initialValue = 0.5f, targetValue = 1f,
-                    animationSpec = infiniteRepeatable(animation = tween(1500, easing = LinearOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "badgeAlpha"
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if(settings.appleMusicMode) "Home" else "Omni", style = MaterialTheme.typography.headlineMedium.copy(fontSize = MaterialTheme.typography.headlineMedium.fontSize * dimensions.titleSize, fontWeight = FontWeight.Black), color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(6.dp))
-                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = badgeAlpha), shape = RoundedCornerShape(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        Text("BETA", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                    }
-                }
+                Text("Home", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 IconButton(onClick = onSettingsClick) { Icon(Icons.Rounded.Settings, "Settings") }
-            }
-
-            Surface(
-                onClick = { scope.launch { prefs.setAppleMusicMode(!settings.appleMusicMode) } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal=20.dp, vertical=8.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = if(settings.appleMusicMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.MusicNote,null,tint=MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Apple Music style",fontWeight=FontWeight.SemiBold)
-                        Text(if(settings.appleMusicMode) "On · tap to return to Omni" else "Player, lyrics & library appearance",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(if(settings.appleMusicMode) Icons.Rounded.CheckCircle else Icons.Rounded.ChevronRight,"Toggle Apple Music style",tint=MaterialTheme.colorScheme.primary)
-                }
             }
 
             OutlinedTextField(
