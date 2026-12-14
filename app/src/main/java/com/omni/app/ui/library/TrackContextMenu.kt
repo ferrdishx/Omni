@@ -1,7 +1,8 @@
 package com.omni.app.ui.library
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,16 +26,17 @@ internal fun TrackContextMenu(
     reducedMotion: Boolean,
     onClose: () -> Unit,
 ) {
-    val opening = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val opening = remember { Animatable(if (reducedMotion) 540f else 0f) }
     LaunchedEffect(reducedMotion) {
-        if (reducedMotion) opening.snapTo(1f)
-        else opening.animateTo(1f, spring(dampingRatio = .78f, stiffness = 420f))
+        if (reducedMotion) opening.snapTo(540f)
+        else opening.animateTo(540f, tween(540, easing = LinearEasing))
     }
     Dialog(onDismissRequest = onClose) {
         Surface(
             modifier = Modifier.fillMaxWidth().graphicsLayer {
-                alpha = opening.value.coerceIn(0f, 1f)
-                scaleX = .9f + .1f * opening.value
+                val progress = GlasmioMenuMotion.previewProgress(opening.value)
+                alpha = progress.coerceIn(0f, 1f)
+                scaleX = .9f + .1f * progress
                 scaleY = scaleX
             },
             shape = RoundedCornerShape(28.dp),

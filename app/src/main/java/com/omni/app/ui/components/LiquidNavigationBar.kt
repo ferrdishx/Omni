@@ -50,7 +50,7 @@ fun LiquidNavigationBar(
                     Icon(
                         item.icon,
                         null,
-                        Modifier.size(22.dp),
+                        Modifier.size(26.dp),
                         tint =
                             if (index == selectedIndex) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,

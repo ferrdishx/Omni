@@ -372,6 +372,17 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 }
             }
 
+            if (showNavBar) {
+                com.omni.app.ui.components.FooterBlur(
+                    backdrop = contentBackdrop,
+                    tint = backdropBackground,
+                    enabled = !settings.lowPerfMode,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .height(if (showSheet) 166.dp else 100.dp)
+                        .graphicsLayer { alpha = 1f - progress },
+                )
+            }
+
             if (showSheet && progress > 0.01f) {
                 Box(
                     Modifier.fillMaxSize()
@@ -405,17 +416,17 @@ fun OmniApp(isInPipMode: Boolean = false) {
                                 LiquidNavItem(
                                     Screen.Downloads.route,
                                     "Downloads",
-                                    Icons.Rounded.Download,
+                                    Icons.Rounded.FileDownload,
                                 ),
                                 LiquidNavItem(
                                     Screen.Library.route,
                                     "Library",
-                                    Icons.Rounded.VideoLibrary,
+                                    Icons.Rounded.LibraryMusic,
                                 ),
                                 LiquidNavItem(
                                     Screen.Favorites.route,
                                     "Favorites",
-                                    Icons.Rounded.Favorite,
+                                    Icons.Rounded.Star,
                                 ),
                             ),
                         selectedRoute = currentRoute ?: Screen.Home.route,
@@ -448,7 +459,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                                 }
                             },
                             modifier = Modifier.padding(end = 12.dp).size(54.dp).then(searchGlass),
-                        ) { Icon(Icons.Rounded.Search, "Search", Modifier.size(26.dp)) }
+                        ) { Icon(Icons.Rounded.Search, "Search", Modifier.size(29.dp), tint = MaterialTheme.colorScheme.onSurface) }
                     }
                 }
             }

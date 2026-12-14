@@ -1,11 +1,6 @@
 package com.omni.app.ui.home
 
 import androidx.compose.animation.*
-import androidx.compose.ui.graphics.RectangleShape
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -293,26 +288,16 @@ fun HomeScreen(
                     when {
                         searching && results.isEmpty() -> { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeCap = androidx.compose.ui.graphics.StrokeCap.Round) } }
                         results.isNotEmpty() && !url -> {
-                            val resultsBackdrop = rememberLayerBackdrop()
-                            val tint = MaterialTheme.colorScheme.background.copy(alpha = .32f)
-                            Box(Modifier.fillMaxSize()) {
-                                LazyColumn(modifier = Modifier.fillMaxSize().layerBackdrop(resultsBackdrop), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 12.dp, bottom = 176.dp)) {
-                                    items(results, key = { it.id }) { result ->
-                                        SearchListItem(
-                                            result = result,
-                                            onClick = { urlText = result.url; showOptions = true; focusManager.clearFocus() }
-                                        )
-                                    }
-                                }
-                                if (android.os.Build.VERSION.SDK_INT >= 31 && !isLowPerf && !settings.reduceAnimations) {
-                                    for (edge in listOf(Alignment.TopCenter, Alignment.BottomCenter)) {
-                                        Box(Modifier.align(edge).fillMaxWidth().height(20.dp).drawBackdrop(
-                                            backdrop = resultsBackdrop,
-                                            shape = { RectangleShape },
-                                            effects = { blur(12.dp.toPx()) },
-                                            onDrawSurface = { drawRect(tint) },
-                                        ))
-                                    }
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(top = 12.dp, bottom = 176.dp),
+                            ) {
+                                items(results, key = { it.id }) { result ->
+                                    SearchListItem(
+                                        result = result,
+                                        onClick = { urlText = result.url; showOptions = true; focusManager.clearFocus() },
+                                    )
                                 }
                             }
                         }
