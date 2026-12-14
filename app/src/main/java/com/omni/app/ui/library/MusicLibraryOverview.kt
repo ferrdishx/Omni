@@ -1,6 +1,11 @@
 package com.omni.app.ui.library
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +25,7 @@ fun MusicLibraryOverview(
     media: List<DownloadedMedia>,
     onCategory: (String) -> Unit,
     onPlay: (DownloadedMedia) -> Unit,
+    onMenu: (DownloadedMedia, Rect) -> Unit,
 ) {
     val recent = media.sortedByDescending { it.timestamp }.take(12)
     LazyColumn(
@@ -82,7 +88,7 @@ fun MusicLibraryOverview(
                 Modifier.fillMaxWidth().padding(bottom = 22.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                row.forEach { track -> MusicCoverCard(track, onPlay, Modifier.weight(1f)) }
+                row.forEach { track -> MusicCoverCard(track, onPlay, Modifier.weight(1f), onMenu) }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -94,8 +100,13 @@ fun MusicCoverCard(
     track: DownloadedMedia,
     onPlay: (DownloadedMedia) -> Unit,
     modifier: Modifier = Modifier,
+    onMenu: ((DownloadedMedia, Rect) -> Unit)? = null,
 ) {
-    Column(modifier.clickable { onPlay(track) }) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val interaction = if (onMenu == null) Modifier.clickable { onPlay(track) }
+        else Modifier.onGloballyPositioned { bounds = it.boundsInWindow() }
+            .combinedClickable(onClick = { onPlay(track) }, onLongClick = { onMenu(track, bounds) })
+    Column(modifier.then(interaction)) {
         MediaCover(track, Modifier.fillMaxWidth().aspectRatio(1f))
         Text(
             track.title,

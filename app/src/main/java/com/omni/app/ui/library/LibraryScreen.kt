@@ -10,6 +10,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -77,6 +81,7 @@ fun LibraryScreen(
     val entries by entriesFlow.collectAsStateWithLifecycle(emptyList())
     var selection by remember { mutableStateOf(setOf<String>()) }
     var menuMedia by remember { mutableStateOf<DownloadedMedia?>(null) }
+    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
     var editing by remember { mutableStateOf<DownloadedMedia?>(null) }
     var adding by remember { mutableStateOf<List<DownloadedMedia>?>(null) }
     var deleteSelection by remember { mutableStateOf(false) }
@@ -263,6 +268,7 @@ fun LibraryScreen(
     }
 
     Scaffold(
+        modifier = if (menuMedia != null) Modifier.blur(12.dp) else Modifier,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -346,6 +352,7 @@ fun LibraryScreen(
                         overview = false
                     },
                     onPlay = { media -> play(listOf(media)) },
+                    onMenu = { media, bounds -> menuAnchor = bounds; menuMedia = media },
                 )
             } else {
                 TextField(
@@ -567,7 +574,7 @@ fun LibraryScreen(
                                             if (media.id in selection) selection - media.id
                                             else selection + media.id
                                 },
-                                onMenu = { menuMedia = media },
+                                onMenu = { bounds -> menuAnchor = bounds; menuMedia = media },
                                 modifier =
                                     if (reduced) Modifier
                                     else
@@ -588,6 +595,7 @@ fun LibraryScreen(
     menuMedia?.let { media ->
         val isFavorite by favoriteViewModel.isFavorite(media.id).collectAsStateWithLifecycle(false)
         val actions = listOf(
+            "Play" to { play(listOf(media)) },
             "Play next" to { playerViewModel.playNext(media) },
             "Add to queue" to { playerViewModel.addToQueue(media) },
             "Add to playlist" to { adding = listOf(media) },
@@ -601,7 +609,7 @@ fun LibraryScreen(
                 deleteSelection = true
             },
         )
-        TrackContextMenu(media, actions, reduced, onClose = { menuMedia = null })
+        TrackContextMenu(media, menuAnchor, actions, reduced, onClose = { menuMedia = null })
     }
     editing?.let { media ->
         MetadataEditorDialog(
@@ -740,11 +748,13 @@ private fun LibraryTrackRow(
     selected: Boolean,
     onClick: () -> Unit,
 
-    onMenu: () -> Unit,
+    onMenu: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
     Surface(
-        modifier = modifier.combinedClickable(onClick = onClick, onLongClick = onMenu),
+        modifier = modifier.onGloballyPositioned { bounds = it.boundsInWindow() }
+            .combinedClickable(onClick = onClick, onLongClick = { onMenu(bounds) }),
         shape = RoundedCornerShape(18.dp),
         color =
             if (selected) MaterialTheme.colorScheme.primaryContainer
@@ -778,7 +788,7 @@ private fun LibraryTrackRow(
                     "Selected",
                     tint = MaterialTheme.colorScheme.primary,
                 )
-            IconButton(onClick = onMenu) { Icon(Icons.Rounded.MoreVert, "Track menu") }
+            IconButton(onClick = { onMenu(bounds) }) { Icon(Icons.Rounded.MoreHoriz, "Track menu") }
         }
     }
 }

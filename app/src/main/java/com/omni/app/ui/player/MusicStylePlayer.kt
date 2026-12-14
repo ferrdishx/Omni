@@ -172,7 +172,16 @@ fun MusicStylePlayer(
                         ) {
                             viewModel.toggleFavorite()
                         }
-                        MusicIcon(Icons.Rounded.MoreHoriz, "Player controls") { controls = true }
+                        NowPlayingMenu(
+                            favorite = favorite,
+                            lyrics = lyrics,
+                            onFavorite = { viewModel.toggleFavorite() },
+                            onLyrics = { lyrics = !lyrics },
+                            onQueue = { queue = true },
+                            onOutput = { output = true },
+                            onTimer = { timer = true },
+                            onControls = { controls = true },
+                        )
                     }
                 }
                 AnimatedContent(
@@ -252,7 +261,16 @@ fun MusicStylePlayer(
                         ) {
                             viewModel.toggleFavorite()
                         }
-                        MusicIcon(Icons.Rounded.MoreHoriz, "Player controls") { controls = true }
+                        NowPlayingMenu(
+                            favorite = favorite,
+                            lyrics = lyrics,
+                            onFavorite = { viewModel.toggleFavorite() },
+                            onLyrics = { lyrics = !lyrics },
+                            onQueue = { queue = true },
+                            onOutput = { output = true },
+                            onTimer = { timer = true },
+                            onControls = { controls = true },
+                        )
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp)) {
@@ -560,5 +578,48 @@ private fun ArtworkGlow(dominant: Color, accent: Color, still: Boolean) {
             center = androidx.compose.ui.geometry.Offset(size.width * phase.value, size.height * .25f),
             radius = size.maxDimension * .75f,
         ))
+    }
+}
+
+@Composable
+private fun NowPlayingMenu(
+    favorite: Boolean,
+    lyrics: Boolean,
+    onFavorite: () -> Unit,
+    onLyrics: () -> Unit,
+    onQueue: () -> Unit,
+    onOutput: () -> Unit,
+    onTimer: () -> Unit,
+    onControls: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val tint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .96f)
+    Box {
+        MusicIcon(Icons.Rounded.MoreHoriz, "Playback options", selected = expanded) { expanded = true }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.width(242.dp),
+            shape = RoundedCornerShape(20.dp),
+            containerColor = tint,
+            shadowElevation = 12.dp,
+        ) {
+            val actions = listOf(
+                Triple(if (favorite) "Remove favorite" else "Favorite", Icons.Rounded.Star, onFavorite),
+                Triple(if (lyrics) "Hide lyrics" else "Lyrics", Icons.Rounded.FormatQuote, onLyrics),
+                Triple("Playing next", Icons.AutoMirrored.Rounded.PlaylistPlay, onQueue),
+                Triple("Audio output", Icons.Rounded.SpeakerGroup, onOutput),
+                Triple("Sleep timer", Icons.Rounded.Schedule, onTimer),
+                Triple("Player controls", Icons.Rounded.Tune, onControls),
+            )
+            actions.forEachIndexed { index, (label, icon, action) ->
+                if (index == 3) HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { Icon(icon, null, Modifier.size(19.dp)) },
+                    onClick = { expanded = false; action() },
+                )
+            }
+        }
     }
 }
