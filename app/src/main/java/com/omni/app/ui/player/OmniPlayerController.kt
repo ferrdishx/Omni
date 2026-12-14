@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 class OmniPlayerController(private val context: Context) {
 
+    private val pendingSeek = com.omni.app.ui.player.audio.PendingSeek()
+    private fun seekKey(player: Player) = "${player.currentMediaItemIndex}:${player.currentMediaItem?.mediaId}"
+
     private var pendingPlayback: Pair<List<MediaItem>, Int>? = null
     private val mutableQueue = MutableStateFlow<List<MediaItem>>(emptyList())
     val queue = mutableQueue.asStateFlow()
@@ -70,12 +73,17 @@ class OmniPlayerController(private val context: Context) {
             val controller = controllerFuture?.get()
             _mediaController.value = controller
             controller?.addListener(object : Player.Listener {
+                override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,newPosition: Player.PositionInfo,reason: Int) {
+                    _currentPosition.value=pendingSeek.observe(seekKey(controller),newPosition.positionMs,android.os.SystemClock.elapsedRealtime(),controller.playbackParameters.speed)
+                }
                 override fun onEvents(player: Player, events: Player.Events) {
                     mutableQueue.value = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
                     mutableQueueIndex.value = player.currentMediaItemIndex.coerceAtLeast(0)
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    pendingSeek.clear()
+                    _currentPosition.value = controller.currentPosition
                     _currentMediaItem.value = mediaItem
                     _duration.value = controller.duration.coerceAtLeast(0L)
                     _mediaMetadata.value = controller.mediaMetadata
@@ -163,7 +171,7 @@ class OmniPlayerController(private val context: Context) {
 
     fun updateProgress() {
         _mediaController.value?.let {
-            _currentPosition.value = it.currentPosition
+            _currentPosition.value = pendingSeek.observe(seekKey(it), it.currentPosition, android.os.SystemClock.elapsedRealtime(), it.playbackParameters.speed)
             _duration.value = it.duration.coerceAtLeast(0L)
         }
     }
@@ -186,6 +194,7 @@ class OmniPlayerController(private val context: Context) {
     }
 
     fun playPause() {
+        if (SoundEngine.togglePlayback()) return
         _mediaController.value?.let {
             if (it.isPlaying) {
                 it.pause()
@@ -270,7 +279,12 @@ class OmniPlayerController(private val context: Context) {
     }
 
     fun seekTo(positionMs: Long) {
-        _mediaController.value?.seekTo(positionMs)
+        _mediaController.value?.let { player ->
+            val target=positionMs.coerceAtLeast(0L).coerceAtMost(player.duration.takeIf { it>0 } ?: Long.MAX_VALUE)
+            pendingSeek.begin(seekKey(player),target,android.os.SystemClock.elapsedRealtime())
+            _currentPosition.value=target
+            player.seekTo(target)
+        }
     }
 
     fun startSleepTimer(minutes: Int) = SoundEngine.startSleepTimer(minutes)

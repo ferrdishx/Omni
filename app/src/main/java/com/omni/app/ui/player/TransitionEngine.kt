@@ -82,19 +82,19 @@ class TransitionEngine(
         preparedKey = ""
         standby.stop()
         standby.clearMediaItems()
-        standby.volume = 0f
+        SoundEngine.setDeckVolume(standby, 0f)
         filter(standby, 0, 20000f)
     }
 
     private fun cancel() {
         outgoing?.let { old ->
-            old.volume = 0f
+            SoundEngine.setDeckVolume(old, 0f)
             old.stop()
             old.clearMediaItems()
             filter(old, 0, 20000f)
         }
         outgoing = null
-        active.volume = 1f
+        SoundEngine.setDeckVolume(active, 1f)
         filter(active, 0, 20000f)
         TransitionSettings.progress.value = null
         clearStandby()
@@ -117,7 +117,7 @@ class TransitionEngine(
             if (TransitionSettings.canPreview.value) {
                 cancel()
                 active.seekTo((active.duration - settings.seconds * 1000L - 4000).coerceAtLeast(0))
-                active.play()
+                SoundEngine.requestPlayback(true)
             }
         }
         if (
@@ -144,8 +144,8 @@ class TransitionEngine(
             if (active.isPlaying) elapsedMs += delta
             val progress = (elapsedMs.toFloat() / durationMs.coerceAtLeast(1)).coerceIn(0f, 1f)
             val gains = TransitionMath.envelope(progress, fadeSettings.curve, fadeSettings.midpoint)
-            old.volume = gains[0]
-            active.volume = gains[1]
+            SoundEngine.setDeckVolume(old, gains[0])
+            SoundEngine.setDeckVolume(active, gains[1])
             when (fadeSettings.filter) {
                 "Low-pass out" -> filter(old, 1, TransitionMath.cutoff(progress, false))
                 "High-pass in" ->
@@ -193,7 +193,7 @@ class TransitionEngine(
                 next,
                 0L,
             )
-            standby.volume = 0f
+            SoundEngine.setDeckVolume(standby, 0f)
             standby.prepare()
             TransitionSettings.pair.value =
                 (active.mediaMetadata.title?.toString().orEmpty() to
@@ -219,8 +219,8 @@ class TransitionEngine(
         elapsedMs = 0
         lastTick = now
         old.pauseAtEndOfMediaItems = true
-        old.volume = 1f
-        incoming.volume = 0f
+        SoundEngine.setDeckVolume(old, 1f)
+        SoundEngine.setDeckVolume(incoming, 0f)
         pausedInternally = true
         try {
             active = incoming

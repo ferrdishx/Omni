@@ -169,6 +169,7 @@ fun OmniPlayerScreen(
 
     var isFullscreen         by remember { mutableStateOf(false) }
     var showControls         by remember { mutableStateOf(true) }
+    var showLyrics by remember { mutableStateOf(false) }
     val showPlaylist          = remember { mutableStateOf(false) }
     var showAddQueueMenu     by remember { mutableStateOf(false) }
     var showSleepTimerMenu   by remember { mutableStateOf(false) }
@@ -430,6 +431,7 @@ fun OmniPlayerScreen(
                 accentColor = if (isDark) animDominant.lighten(0.6f) else animDominant,
                 isDark = isDark,
                 onSeek = { viewModel.seekTo(it) },
+                trackKey = currentMediaItem?.mediaId,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 28.dp)
@@ -566,6 +568,9 @@ fun OmniPlayerScreen(
                         )
                     }
 
+                    if (!isVideo) IconButton(onClick = { showLyrics = true }) {
+                        Icon(Icons.Rounded.Lyrics, contentDescription = "Lyrics")
+                    }
                     IconButton(onClick = { showPlaylist.value = true }) {
                         Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null,
                             tint = (if (isDark) Color.White else Color.Black).copy(alpha = 0.65f), modifier = Modifier.size(22.dp))
@@ -661,15 +666,13 @@ fun OmniPlayerScreen(
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelMedium
                                 )
-                                Slider(
-                                    value = currentPosition.toFloat(),
-                                    onValueChange = { viewModel.seekTo(it.toLong()) },
-                                    valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Color.White,
-                                        activeTrackColor = Color.White,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                                    )
+                                PlayerProgressBar(
+                                    currentPosition=currentPosition,
+                                    duration=duration,
+                                    accentColor=Color.White,
+                                    isDark=true,
+                                    onSeek={viewModel.seekTo(it)},
+                                    trackKey=currentMediaItem?.mediaId,
                                 )
                             }
                         }
@@ -690,6 +693,9 @@ fun OmniPlayerScreen(
             )
         }
 
+        if (showLyrics) {
+            com.omni.app.ui.player.lyrics.LyricsScreen(viewModel, reduceMotion) { showLyrics = false }
+        }
         if (showPlaylist.value) {
             QueueSheet(viewModel, onClose = { showPlaylist.value = false })
         }
@@ -863,19 +869,30 @@ private fun PlayerProgressBar(
     accentColor: Color,
     isDark: Boolean,
     onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trackKey: String? = null,
 ) {
-    var isDragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember(trackKey) { mutableStateOf(false) }
+    var dragValue by remember(trackKey) { mutableFloatStateOf(0f) }
+    var pendingTarget by remember(trackKey) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(currentPosition,pendingTarget) {
+        pendingTarget?.let { if(kotlin.math.abs(currentPosition-it)<=150) pendingTarget=null }
+    }
+    LaunchedEffect(pendingTarget) {
+        if(pendingTarget!=null) { kotlinx.coroutines.delay(3200); pendingTarget=null }
+    }
+    val shownPosition=if(isDragging) dragValue.toLong() else pendingTarget ?: currentPosition
 
     Column(modifier = modifier) {
         Slider(
-            value = if (isDragging) dragValue else currentPosition.toFloat(),
+            value = shownPosition.toFloat().coerceIn(0f,duration.toFloat().coerceAtLeast(1f)),
             onValueChange = {
                 isDragging = true
+                pendingTarget = null
                 dragValue = it
             },
             onValueChangeFinished = {
+                pendingTarget = dragValue.toLong()
                 onSeek(dragValue.toLong())
                 isDragging = false
             },
@@ -890,7 +907,7 @@ private fun PlayerProgressBar(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(formatTime(if (isDragging) dragValue.toLong() else currentPosition),
+            Text(formatTime(shownPosition),
                 color = (if (isDark) Color.White else Color.Black).copy(alpha = 0.55f),
                 style = MaterialTheme.typography.labelSmall)
             Text(formatTime(duration),

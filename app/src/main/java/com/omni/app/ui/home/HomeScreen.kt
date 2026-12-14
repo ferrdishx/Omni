@@ -41,6 +41,7 @@ import com.omni.app.data.prefs.UserPreferences
 import com.omni.app.data.ytdlp.YtDlpManager
 import com.omni.app.data.download.DownloadType
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.painterResource
 import com.omni.app.R
 import androidx.compose.ui.input.pointer.pointerInput
@@ -95,11 +96,19 @@ fun HomeScreen(
     val searchError by searchViewModel.error.collectAsState()
 
     val isUrl = remember(urlText) {
-        urlText.startsWith("http://") || urlText.startsWith("https://") ||
+        com.omni.app.data.ytdlp.MediaLinks.extract(urlText) != null ||
                 PLATFORMS.any { urlText.contains(it.urlFragment, ignoreCase = true) }
     }
     val isPlaylist = remember(urlText) {
         urlText.contains("playlist?list=") || urlText.contains("&list=")
+    }
+    val incomingMedia by com.omni.app.data.ytdlp.SharedMediaLinks.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(incomingMedia) {
+        incomingMedia?.let { shared ->
+            activeSheet=null;urlText=shared;showOptions=true;searchViewModel.clearResults()
+            kotlinx.coroutines.delay(500)
+            if(com.omni.app.data.ytdlp.SharedMediaLinks.pending.value==shared) com.omni.app.data.ytdlp.SharedMediaLinks.pending.value=null
+        }
     }
     val detectedPlatform = remember(urlText) { if (urlText.isNotBlank()) detectPlatform(urlText) else null }
 
@@ -171,7 +180,7 @@ fun HomeScreen(
                 value = urlText,
                 onValueChange = { newValue ->
                     urlText = newValue
-                    val looksLikeUrl = newValue.startsWith("http") || PLATFORMS.any { newValue.contains(it.urlFragment, ignoreCase = true) }
+                    val looksLikeUrl = com.omni.app.data.ytdlp.MediaLinks.extract(newValue) != null || PLATFORMS.any { newValue.contains(it.urlFragment, ignoreCase = true) }
                     when {
                         newValue.isBlank() -> { showOptions = false; searchViewModel.clearResults() }
                         looksLikeUrl       -> { searchViewModel.clearResults(); showOptions = true }
@@ -473,7 +482,7 @@ fun HomeScreen(
     when (val sheet = activeSheet) {
         is HomeSheet.Format -> {
             DownloadFormatSheet(
-                url = urlText,
+                url = com.omni.app.data.ytdlp.MediaLinks.extract(urlText) ?: urlText,
                 type = if (sheet.type == DownloadType.AUDIO) "audio" else "video",
                 settings = settings,
                 onViewPlaylist = if (isPlaylist) { { activeSheet = HomeSheet.Playlist(sheet.type) } } else null,
@@ -482,7 +491,7 @@ fun HomeScreen(
         }
         is HomeSheet.Playlist -> {
             PlaylistDownloadSheet(
-                url = urlText,
+                url = com.omni.app.data.ytdlp.MediaLinks.extract(urlText) ?: urlText,
                 settings = settings,
                 initialType = sheet.type,
                 onDismiss = { activeSheet = null }

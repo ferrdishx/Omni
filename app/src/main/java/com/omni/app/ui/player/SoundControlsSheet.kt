@@ -182,6 +182,23 @@ fun SoundControlsSheet(
                     }
             }
             if (section == "Playback") {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Fade on play / pause")
+                        Switch(
+                            state.transportFade,
+                            { SoundEngine.configureTransportFade(enabled = it) },
+                        )
+                    }
+                    SoundSlider(
+                        "Fade duration",
+                        state.transportFadeMs.toFloat(),
+                        120f..600f,
+                        { SoundEngine.configureTransportFade(durationMs = it.toInt()) },
+                        { "${it.toInt()} ms" },
+                        enabled = state.transportFade,
+                    )
+                }
                 item { HorizontalDivider() }
                 item {
                     SoundSlider(

@@ -33,6 +33,8 @@ object SoundEngine {
         val preamp: Float = 0f,
         val skipSilence: Boolean = false,
         val customPresets: Map<String, List<Int>> = emptyMap(),
+        val transportFade: Boolean = true,
+        val transportFadeMs: Int = 240,
     )
 
     private val mutableState = MutableStateFlow(State())
@@ -52,6 +54,16 @@ object SoundEngine {
     private var session = 0
     private var timerScope: CoroutineScope? = null
     private var timerJob: Job? = null
+    private var fadeJob: Job? = null
+    private var requestedPlaying: Boolean? = null
+    private var transportGain = 1f
+    private val deckVolumes = linkedMapOf<ExoPlayer, Float>()
+
+    fun setDeckVolume(deck: ExoPlayer, volume: Float) {
+        deckVolumes[deck] = volume.coerceIn(0f, 1f)
+        deck.volume = com.omni.app.ui.player.audio.TransportMath.combine(volume, transportGain)
+    }
+
     private val mutableSleepRemaining = MutableStateFlow<Long?>(null)
     val sleepTimerRemaining = mutableSleepRemaining.asStateFlow()
 
@@ -63,6 +75,8 @@ object SoundEngine {
         mutableState.value =
             mutableState.value.copy(
                 enabled = prefs.getBoolean("enabled", false),
+                transportFade = prefs.getBoolean("transport_fade", true),
+                transportFadeMs = prefs.getInt("transport_fade_ms", 240).coerceIn(120, 600),
                 bass = prefs.getInt("bass", 0).coerceIn(0, 1000),
                 spatial = prefs.getInt("spatial", 0).coerceIn(0, 1000),
                 gain = prefs.getInt("gain", 0).coerceIn(0, 600),
@@ -87,7 +101,8 @@ object SoundEngine {
                 customPresets = custom,
             )
 
-        playback.volume = 1f
+        setTransportGain(1f)
+        setDeckVolume(playback, 1f)
         applyEffects()
         playback.skipSilenceEnabled = mutableState.value.skipSilence
     }
@@ -213,6 +228,95 @@ object SoundEngine {
         player?.skipSilenceEnabled = value
     }
 
+    private fun setTransportGain(value: Float) {
+        transportGain = value.coerceIn(0f, 1f)
+        deckVolumes.forEach { (deck, volume) ->
+            deck.volume = com.omni.app.ui.player.audio.TransportMath.combine(volume, transportGain)
+        }
+    }
+
+    fun configureTransportFade(
+        enabled: Boolean = state.value.transportFade,
+        durationMs: Int = state.value.transportFadeMs,
+    ) {
+        mutableState.value =
+            mutableState.value.copy(
+                transportFade = enabled,
+                transportFadeMs = durationMs.coerceIn(120, 600),
+            )
+        preferences
+            ?.edit()
+            ?.putBoolean("transport_fade", enabled)
+            ?.putInt("transport_fade_ms", state.value.transportFadeMs)
+            ?.apply()
+    }
+
+    fun togglePlayback(): Boolean {
+        val current = player ?: return false
+        requestPlayback(
+            !(requestedPlaying
+                ?: (current.playWhenReady &&
+                    current.playbackState != androidx.media3.common.Player.STATE_ENDED))
+        )
+        return true
+    }
+
+    fun requestPlayback(playing: Boolean) {
+        val current = player ?: return
+        if (playing && current.mediaItemCount == 0) return
+        fadeJob?.cancel()
+        requestedPlaying = playing
+        val wasRunning =
+            current.playWhenReady &&
+                current.playbackState != androidx.media3.common.Player.STATE_ENDED
+        if (playing && !wasRunning) setTransportGain(0f)
+        if (playing) {
+            if (current.playbackState == androidx.media3.common.Player.STATE_ENDED)
+                current.seekToDefaultPosition()
+            if (current.playbackState == androidx.media3.common.Player.STATE_IDLE) current.prepare()
+            current.play()
+        }
+        if (!state.value.transportFade || timerScope == null) {
+            setTransportGain(if (playing) 1f else 0f)
+            if (!playing) current.pause()
+            requestedPlaying = null
+            return
+        }
+        val start = transportGain
+        val target = if (playing) 1f else 0f
+        val duration = state.value.transportFadeMs
+        fadeJob =
+            timerScope?.launch {
+                if (playing) {
+                    while (
+                        player?.playWhenReady == true &&
+                            player?.isPlaying != true &&
+                            player?.playerError == null &&
+                            player?.playbackState != androidx.media3.common.Player.STATE_ENDED
+                    ) delay(16)
+                    if (player?.playWhenReady != true || player?.playerError != null) {
+                        requestedPlaying = null
+                        return@launch
+                    }
+                }
+                val began = SystemClock.elapsedRealtime()
+                while (true) {
+                    val t =
+                        ((SystemClock.elapsedRealtime() - began).toFloat() / duration).coerceIn(
+                            0f,
+                            1f,
+                        )
+                    setTransportGain(
+                        com.omni.app.ui.player.audio.TransportMath.fade(start, target, t)
+                    )
+                    if (t >= 1f) break
+                    delay(16)
+                }
+                if (!playing) player?.pause()
+                requestedPlaying = null
+            }
+    }
+
     fun bindPlayer(playback: ExoPlayer) {
         player = playback
         playback.skipSilenceEnabled = mutableState.value.skipSilence
@@ -231,7 +335,7 @@ object SoundEngine {
                     delay(1000)
                 }
                 mutableSleepRemaining.value = null
-                player?.pause()
+                requestPlayback(false)
             }
     }
 
@@ -248,6 +352,12 @@ object SoundEngine {
 
     fun release() {
         stopSleepTimer()
+        fadeJob?.cancel()
+        fadeJob = null
+        requestedPlaying = null
+        setTransportGain(0f)
+        deckVolumes.clear()
+        transportGain = 1f
         timerScope = null
         additionalEqualizers.clear()
         releaseEffects()

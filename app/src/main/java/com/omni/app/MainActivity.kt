@@ -127,8 +127,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun readSharedMedia(incoming: android.content.Intent?) {
+        val text=if(incoming?.action==android.content.Intent.ACTION_SEND) incoming.getStringExtra(android.content.Intent.EXTRA_TEXT) else incoming?.dataString
+        com.omni.app.data.ytdlp.MediaLinks.extract(text)?.let { com.omni.app.data.ytdlp.SharedMediaLinks.pending.value=it }
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readSharedMedia(intent)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readSharedMedia(intent)
 
         enableEdgeToEdge()
         setContent {
@@ -150,6 +160,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val navController    = rememberNavController()
         val backStackEntry  by navController.currentBackStackEntryAsState()
         val currentRoute     = backStackEntry?.destination?.route
+        val incomingMedia by com.omni.app.data.ytdlp.SharedMediaLinks.pending.collectAsStateWithLifecycle()
 
         val settings   = LocalOmniPreferences.current
         val userPrefs  = remember { UserPreferences(context) }
@@ -317,6 +328,13 @@ fun OmniApp(isInPipMode: Boolean = false) {
                             onOpenPlayer     = { expand() }
                         )
                     }
+                }
+            }
+
+            LaunchedEffect(incomingMedia) {
+                if(incomingMedia!=null) {
+                    expandPlayer=false
+                    navController.navigate(Screen.Home.route) { launchSingleTop=true }
                 }
             }
 

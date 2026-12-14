@@ -150,7 +150,7 @@ object YtDlpManager {
     suspend fun fetchMediaPreview(url: String, context: Context): VideoInfo? =
         withContext(Dispatchers.IO) {
             previewCache.get(url)?.let { return@withContext it }
-            val host = Uri.parse(url).host?.lowercase().orEmpty()
+            val host = Uri.parse(MediaLinks.extract(url) ?: url).host?.lowercase().orEmpty()
             val isYouTube = host == "youtu.be" || host == "youtube.com" ||
                 host.endsWith(".youtube.com") || host == "youtube-nocookie.com" ||
                 host.endsWith(".youtube-nocookie.com")
@@ -262,7 +262,7 @@ object YtDlpManager {
         if (!initialize(context)) return@withContext null
         try {
 
-            val request = YoutubeDLRequest(url)
+            val request = YoutubeDLRequest(MediaLinks.extract(url) ?: url)
             request.addOption("--no-playlist")
             request.addDownloadOptions()
 
@@ -330,7 +330,7 @@ object YtDlpManager {
         if (!initialize(context)) return@withContext null
         try {
 
-            val request = YoutubeDLRequest(url)
+            val request = YoutubeDLRequest(MediaLinks.extract(url) ?: url)
             request.addOption("--flat-playlist")
             request.addOption("--dump-single-json")
             request.addSearchOptions()
@@ -408,7 +408,7 @@ object YtDlpManager {
         try {
 
             outputDir.mkdirs()
-            val request = YoutubeDLRequest(item.url)
+            val request = YoutubeDLRequest(MediaLinks.extract(item.url) ?: item.url)
 
             val fmt = when {
                 item.selectedFormatId != null ->
@@ -456,7 +456,7 @@ object YtDlpManager {
         try {
 
             outputDir.mkdirs()
-            val request = YoutubeDLRequest(item.url)
+            val request = YoutubeDLRequest(MediaLinks.extract(item.url) ?: item.url)
             request.addOption("-f", "bestaudio/best")
             request.addOption("--extract-audio")
             request.addOption("--audio-format", item.format.lowercase().ifBlank { "mp3" })

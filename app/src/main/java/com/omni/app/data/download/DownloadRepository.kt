@@ -226,10 +226,12 @@ class DownloadRepository(private val context: Context) {
                             .lastOrNull()?.trim() ?: details
                         val message = when {
                             details.contains("HTTP Error 403", true) -> "The site refused this download. Please try again in a moment."
+                            details.contains("HTTP Error 500", true) -> "The source server failed. Try another link or retry later."
+                            details.contains("DRM", true) -> "This source uses protected media and cannot be downloaded."
                             details.contains("HTTP Error 429", true) -> "The site is limiting requests. Wait a little before retrying."
                             details.contains("Requested format is not available", true) -> "No playable format was returned for this video. Please retry."
                             details.contains("Unsupported URL", true) -> "This link is not supported by the download engine."
-                            details.contains("Sign in", true) || details.contains("LOGIN_REQUIRED", true) -> "This video requires sign-in. Try a publicly accessible video."
+                            details.contains("Sign in", true) || details.contains("LOGIN_REQUIRED", true) || details.contains("logged-in", true) || details.contains("login required", true) -> "This video requires sign-in. Try a publicly accessible video."
                             details.contains("timed out", true) -> "The connection timed out. Check your network and try again."
                             details.contains("No space left", true) -> "There is not enough free storage for this download."
                             details.contains("Permission denied", true) -> "Storage access was denied. Check the download folder and app permissions."

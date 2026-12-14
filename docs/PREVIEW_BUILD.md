@@ -28,3 +28,7 @@ java -cp /tmp/omni-tests TransitionFilterTest
 ```
 
 Crossfade preloads the incoming deck while the audible outgoing deck continues untouched. MediaSession switches to the prepared incoming player at the start of the overlap. Presets, volume curves, blend midpoint and temporary per-deck low/high-pass filters can be adjusted in the editor. Preview deliberately jumps near the end of the current queued track. AutoMix analysis has been removed. Player appearances are Classic, Glass, Vinyl and Minimal. Physical-device checks remain necessary for playback, gestures, document folders, SD card removal and audio focus.
+
+Version 1.4.1 adds a transport fade applied to the native deck volumes, composed with crossfade gain. Explicit play/pause commands from app controls and the MediaSession wrapper use the fade; safety pauses such as audio-focus loss stay immediate. The fade-in waits for playback readiness. The seek tracker holds a requested position until acknowledgment or a bounded timeout, and both audio/video sliders retain their local target across the asynchronous handoff.
+
+Additional standalone checks use `PendingSeek.java`, `TransportMath.java`, `MediaLinks.java`, `PlaybackInteractionTest.java` and `MediaLinksTest.java`. The source check matrix is in `docs/DOWNLOAD_SOURCE_CHECKS.md`.

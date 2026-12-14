@@ -17,6 +17,25 @@ class OmniPlayerService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var transitions: TransitionEngine? = null
     private var activePlayer: ExoPlayer? = null
+    private val transportPlayers = linkedMapOf<ExoPlayer, Player>()
+
+    private fun transport(deck: ExoPlayer): Player =
+        transportPlayers.getOrPut(deck) {
+            object : ForwardingPlayer(deck) {
+                override fun play() {
+                    if (deck === activePlayer) SoundEngine.requestPlayback(true)
+                }
+
+                override fun pause() {
+                    if (deck === activePlayer) SoundEngine.requestPlayback(false)
+                }
+
+                override fun setPlayWhenReady(playWhenReady: Boolean) {
+                    if (deck === activePlayer) SoundEngine.requestPlayback(playWhenReady)
+                }
+            }
+        }
+
     private val decks = linkedMapOf<ExoPlayer, PcmEqualizer>()
     private lateinit var queueStorage: QueueStorage
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -47,6 +66,7 @@ class OmniPlayerService : MediaSessionService() {
             .build()
             .also { deck ->
                 decks[deck] = equalizer
+                SoundEngine.setDeckVolume(deck, if (focus) 1f else 0f)
                 val session =
                     (getSystemService(AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
                 if (session > 0) deck.audioSessionId = session
@@ -107,7 +127,7 @@ class OmniPlayerService : MediaSessionService() {
             )
         }
         queueStorage.restore(player)
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = MediaSession.Builder(this, transport(player)).build()
         transitions =
             TransitionEngine(
                 player,
@@ -117,7 +137,7 @@ class OmniPlayerService : MediaSessionService() {
                     activePlayer = incoming
                     outgoing.setAudioAttributes(audioAttributes, false)
                     incoming.setAudioAttributes(audioAttributes, true)
-                    mediaSession?.setPlayer(incoming)
+                    mediaSession?.setPlayer(transport(incoming))
                     SoundEngine.bindPlayer(incoming)
                     queueStorage.saveQueue(incoming)
                 },
@@ -144,6 +164,7 @@ class OmniPlayerService : MediaSessionService() {
         mediaSession = null
         decks.keys.forEach { it.release() }
         decks.clear()
+        transportPlayers.clear()
         activePlayer = null
         super.onDestroy()
     }
