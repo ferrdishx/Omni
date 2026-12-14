@@ -10,7 +10,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.draw.blur
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as glasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop as rememberGlasmioBackdrop
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -267,8 +268,9 @@ fun LibraryScreen(
         }
     }
 
+    val menuBackdrop = rememberGlasmioBackdrop()
     Scaffold(
-        modifier = if (menuMedia != null) Modifier.blur(12.dp) else Modifier,
+        modifier = Modifier.glasmioLayerBackdrop(menuBackdrop),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
@@ -609,7 +611,7 @@ fun LibraryScreen(
                 deleteSelection = true
             },
         )
-        TrackContextMenu(media, menuAnchor, actions, reduced, onClose = { menuMedia = null })
+        TrackContextMenu(media, menuAnchor, actions, menuBackdrop, onClose = { menuMedia = null })
     }
     editing?.let { media ->
         MetadataEditorDialog(

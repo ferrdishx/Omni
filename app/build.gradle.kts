@@ -5,14 +5,13 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.ksp)
 }
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }
 
@@ -51,16 +50,17 @@ tasks.named("preBuild") { dependsOn(bundleDownloadEngine) }
 val previewKeystore = providers.gradleProperty("omni.previewKeystore").orNull
 
 android {
-    sourceSets.getByName("main").res.srcDir(engineResources)
+    sourceSets.getByName("main").res.srcDir(engineResources.get().asFile)
     namespace = "com.omni.app"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.omni.app"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.8.4"
+        versionCode = 16
+        versionName = "1.9.0"
         manifestPlaceholders["omniAppLabel"] = "@string/app_name"
     }
 
@@ -115,8 +115,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -132,6 +132,7 @@ android {
 }
 
 dependencies {
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.6")
     implementation("io.github.kyant0:backdrop:1.0.6")
     implementation("io.github.kyant0:shapes:1.2.0")
     implementation(libs.youtubedl.android)

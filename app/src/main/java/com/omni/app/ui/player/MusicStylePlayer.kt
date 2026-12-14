@@ -44,6 +44,15 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.omni.app.ui.player.lyrics.LyricsPane
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as glasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop as rememberGlasmioBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -88,7 +97,8 @@ fun MusicStylePlayer(
     }
     val artwork = metadata.artworkUri
     val playerBackdrop = rememberLayerBackdrop()
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF191B1A))) {
+    val menuBackdrop = rememberGlasmioBackdrop()
+    BoxWithConstraints(Modifier.fillMaxSize().glasmioLayerBackdrop(menuBackdrop).background(Color(0xFF191B1A))) {
         val compact = maxHeight < 650.dp
         Box(Modifier.fillMaxSize().layerBackdrop(playerBackdrop)) {
             ArtworkGlow(background, accent, reduced || !playing)
@@ -173,6 +183,7 @@ fun MusicStylePlayer(
                             viewModel.toggleFavorite()
                         }
                         NowPlayingMenu(
+                            backdrop = menuBackdrop,
                             favorite = favorite,
                             lyrics = lyrics,
                             onFavorite = { viewModel.toggleFavorite() },
@@ -262,6 +273,7 @@ fun MusicStylePlayer(
                             viewModel.toggleFavorite()
                         }
                         NowPlayingMenu(
+                            backdrop = menuBackdrop,
                             favorite = favorite,
                             lyrics = lyrics,
                             onFavorite = { viewModel.toggleFavorite() },
@@ -583,6 +595,7 @@ private fun ArtworkGlow(dominant: Color, accent: Color, still: Boolean) {
 
 @Composable
 private fun NowPlayingMenu(
+    backdrop: GlasmioBackdrop,
     favorite: Boolean,
     lyrics: Boolean,
     onFavorite: () -> Unit,
@@ -593,31 +606,37 @@ private fun NowPlayingMenu(
     onControls: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val tint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .96f)
-    Box {
+    val anchor = rememberGlasmioMenuAnchorState()
+    Box(Modifier.glasmioMenuAnchor(anchor)) {
         MusicIcon(Icons.Rounded.MoreHoriz, "Playback options", selected = expanded) { expanded = true }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.width(242.dp),
-            shape = RoundedCornerShape(20.dp),
-            containerColor = tint,
-            shadowElevation = 12.dp,
-        ) {
-            val actions = listOf(
-                Triple(if (favorite) "Remove favorite" else "Favorite", Icons.Rounded.Star, onFavorite),
-                Triple(if (lyrics) "Hide lyrics" else "Lyrics", Icons.Rounded.FormatQuote, onLyrics),
-                Triple("Playing next", Icons.AutoMirrored.Rounded.PlaylistPlay, onQueue),
-                Triple("Audio output", Icons.Rounded.SpeakerGroup, onOutput),
-                Triple("Sleep timer", Icons.Rounded.Schedule, onTimer),
-                Triple("Player controls", Icons.Rounded.Tune, onControls),
-            )
-            actions.forEachIndexed { index, (label, icon, action) ->
-                if (index == 3) HorizontalDivider(Modifier.padding(horizontal = 12.dp))
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    leadingIcon = { Icon(icon, null, Modifier.size(19.dp)) },
-                    onClick = { expanded = false; action() },
+    }
+    if (expanded) {
+        val actions = listOf(
+            Triple(if (favorite) "Remove favorite" else "Favorite", Icons.Rounded.Star, onFavorite),
+            Triple(if (lyrics) "Hide lyrics" else "Lyrics", Icons.Rounded.FormatQuote, onLyrics),
+            Triple("Playing next", Icons.AutoMirrored.Rounded.PlaylistPlay, onQueue),
+            Triple("Audio output", Icons.Rounded.SpeakerGroup, onOutput),
+            Triple("Sleep timer", Icons.Rounded.Schedule, onTimer),
+            Triple("Player controls", Icons.Rounded.Tune, onControls),
+        )
+        GlasmioTheme(isDark = true) {
+            GlasmioBackdropProvider(backdrop) {
+                GlasmioCascadingMenu(
+                    anchorBounds = anchor.bounds,
+                    menuAnchorState = anchor,
+                    items = actions.mapIndexed { index, (label, icon, action) ->
+                        GlasmioCascadingMenuItem(
+                            title = label,
+                            icon = { Icon(icon, null, Modifier.size(19.dp)) },
+                            separatorBefore = index == 3,
+                            onClick = action,
+                        )
+                    },
+                    title = "Playback options",
+                    expandedDescription = "Options expanded",
+                    collapsedDescription = "Options collapsed",
+                    onDismiss = { expanded = false },
+                    expandFromAnchor = Alignment.End,
                 )
             }
         }
