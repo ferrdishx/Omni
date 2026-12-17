@@ -20,6 +20,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
+import com.kyant.shapes.Capsule
+import com.omni.app.data.prefs.GlassPreferences
+import com.omni.app.ui.components.backdrop.omniGlassSurface
 import com.omni.app.ui.components.backdrop.LiquidBottomTab
 import com.omni.app.ui.components.backdrop.LiquidBottomTabs
 import com.omni.app.navigation.Screen
@@ -43,6 +46,7 @@ fun LiquidNavigationBar(
     onItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
+    profile: GlassPreferences = GlassPreferences.Navigation,
 ) {
     if (backdrop == null) {
         NavigationBar(modifier = modifier, windowInsets = WindowInsets(0, 0, 0, 0)) {
@@ -69,9 +73,9 @@ fun LiquidNavigationBar(
         if (navigationScroll.isCompact) {
             IconButton(
                 onClick = navigationScroll::expand,
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(56.dp).omniGlassSurface(backdrop, Capsule(), scheme.surfaceContainer, profile),
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = scheme.surfaceContainer,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     contentColor = scheme.primary,
                 ),
             ) {
@@ -82,6 +86,7 @@ fun LiquidNavigationBar(
                 selectedTabIndex = { index },
                 onTabSelected = { onItemClick(tabs[it].key) },
                 backdrop = backdrop,
+                profile = profile,
                 tabsCount = tabs.size,
                 modifier = Modifier.fillMaxWidth(),
             ) {

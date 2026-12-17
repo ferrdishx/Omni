@@ -29,7 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.omni.app.data.prefs.OmniPreferences
+import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.data.prefs.UserPreferences
 import kotlinx.coroutines.launch
 import com.omni.app.ui.player.OmniPlayerViewModel
@@ -50,9 +50,10 @@ val FONT_FAMILIES    = listOf("System default", "Inter", "Roboto", "Poppins", "S
 fun SettingsScreen(onBack: () -> Unit = {}, playerViewModel: OmniPlayerViewModel = viewModel()) {
     val context = LocalContext.current
     val prefs = remember { UserPreferences(context) }
-    val state by prefs.preferences.collectAsState(initial = OmniPreferences())
+    val state = LocalOmniPreferences.current
     val scope = rememberCoroutineScope()
 
+    var showGlassSettings by remember { mutableStateOf(false) }
     var showSound by remember { mutableStateOf(false) }
     var showStorage by remember { mutableStateOf(false) }
     var searchSettings by remember { mutableStateOf("") }
@@ -126,9 +127,7 @@ fun SettingsScreen(onBack: () -> Unit = {}, playerViewModel: OmniPlayerViewModel
                     isExpanded = expandedCategory == "Appearance",
                     onClick = { expandedCategory = if (expandedCategory == "Appearance") null else "Appearance" }
                 ) {
-                    SubSettingToggle("Liquid glass", "Refracted content behind the navigation bar", state.glassNavigation) {
-                        scope.launch { prefs.setGlassNavigation(it) }
-                    }
+                    SubSettingItem("Liquid Glass", "Navigation and miniplayer") { showGlassSettings = true }
                     SubSettingItem("Theme", state.themeMode) { showThemeDialog = true }
                     SubSettingToggle("Dynamic colors", "Material You (Android 12+)", state.dynamicColor) {
                         scope.launch { prefs.setDynamicColor(it) }
@@ -274,6 +273,20 @@ fun SettingsScreen(onBack: () -> Unit = {}, playerViewModel: OmniPlayerViewModel
             scope.launch { prefs.setAccentColor(it) }
             showAccentDialog = false
         }
+    if (showGlassSettings) {
+        GlassSettingsDialog(
+            navigation = state.navigationGlass,
+            miniplayer = state.miniplayerGlass,
+            reducedEffects = state.lowPerfMode || state.reduceAnimations,
+            onDismiss = { showGlassSettings = false },
+            onApply = { navigation, miniplayer ->
+                scope.launch {
+                    prefs.setGlassProfiles(navigation, miniplayer)
+                    showGlassSettings = false
+                }
+            },
+        )
+    }
     if (showSound) SoundControlsSheet(playerViewModel, onClose = { showSound = false })
     if (showStorage) StorageDialog(onClose = { showStorage = false })
 

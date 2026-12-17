@@ -59,8 +59,8 @@ android {
         applicationId = "com.omni.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.9.6"
+        versionCode = 23
+        versionName = "1.9.7"
         manifestPlaceholders["omniAppLabel"] = "@string/app_name"
     }
 

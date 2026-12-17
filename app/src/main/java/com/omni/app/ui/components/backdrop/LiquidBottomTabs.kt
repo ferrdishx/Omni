@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
+import com.omni.app.data.prefs.GlassPreferences
 import com.kyant.shapes.Capsule
 
 @Composable
@@ -37,12 +37,12 @@ fun LiquidBottomTabs(
     selectedTabIndex: () -> Int,
     onTabSelected: (index: Int) -> Unit,
     backdrop: Backdrop,
+    profile: GlassPreferences,
     tabsCount: Int,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val containerColor = scheme.surfaceContainer.copy(alpha = .78f)
     val indicatorColor = if (scheme.surface.luminance() > .5f) Color.Black else Color.White
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
@@ -82,12 +82,7 @@ fun LiquidBottomTabs(
         // The plate samples a theme color. Tabs are drawn once and the pill is a simple overlay.
         Row(
             Modifier
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { Capsule() },
-                    effects = {},
-                    onDrawSurface = { drawRect(containerColor) },
-                )
+                .omniGlassSurface(backdrop, Capsule(), scheme.surfaceContainer, profile)
                 .height(64.dp)
                 .fillMaxWidth()
                 .padding(4.dp),

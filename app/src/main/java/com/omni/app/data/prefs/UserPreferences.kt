@@ -87,7 +87,8 @@ data class OmniPreferences(
     val downloadPath: String = "Downloads/Omni",
     val outputTemplate: String = "%(title)s.%(ext)s",
     val appleMusicMode: Boolean = true,
-    val glassNavigation: Boolean = true,
+    val navigationGlass: GlassPreferences = GlassPreferences.Navigation,
+    val miniplayerGlass: GlassPreferences = GlassPreferences.Miniplayer,
     val themeMode: String = "System default",
     val accentColor: String = "Blue",
     val uiStyle: String = "Comfort",
@@ -100,6 +101,10 @@ data class OmniPreferences(
     val onboardingCompleted: Boolean = false,
     val isPrefsLoaded: Boolean = false,
 )
+
+private val navigationGlassKeys =
+    GlassPreferenceKeys("navigation_glass", GlassPreferences.Navigation, PreferenceKeys.GLASS_NAVIGATION)
+private val miniplayerGlassKeys = GlassPreferenceKeys("miniplayer_glass", GlassPreferences.Miniplayer)
 
 class UserPreferences(private val context: Context) {
 
@@ -139,7 +144,8 @@ class UserPreferences(private val context: Context) {
                 downloadPath = prefs[PreferenceKeys.DOWNLOAD_PATH] ?: "Downloads/Omni",
                 outputTemplate = prefs[PreferenceKeys.OUTPUT_TEMPLATE] ?: "%(title)s.%(ext)s",
                 appleMusicMode = true,
-                glassNavigation = prefs[PreferenceKeys.GLASS_NAVIGATION] ?: true,
+                navigationGlass = navigationGlassKeys.read(prefs),
+                miniplayerGlass = miniplayerGlassKeys.read(prefs),
                 themeMode = prefs[PreferenceKeys.THEME_MODE] ?: "System default",
                 accentColor = prefs[PreferenceKeys.ACCENT_COLOR] ?: "Blue",
                 uiStyle = prefs[PreferenceKeys.UI_STYLE] ?: "Comfort",
@@ -210,7 +216,12 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setOutputTemplate(v: String) = save(PreferenceKeys.OUTPUT_TEMPLATE, v)
 
-    suspend fun setGlassNavigation(v: Boolean) = save(PreferenceKeys.GLASS_NAVIGATION, v)
+    suspend fun setGlassProfiles(navigation: GlassPreferences, miniplayer: GlassPreferences) {
+        context.dataStore.edit { prefs ->
+            navigationGlassKeys.write(prefs, navigation)
+            miniplayerGlassKeys.write(prefs, miniplayer)
+        }
+    }
 
     suspend fun setThemeMode(v: String) = save(PreferenceKeys.THEME_MODE, v)
 

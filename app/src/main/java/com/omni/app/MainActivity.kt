@@ -71,8 +71,9 @@ import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.ui.theme.OmniTheme
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.omni.app.ui.components.backdrop.omniGlassSurface
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
 import kotlin.math.abs
 import kotlinx.coroutines.flow.collect
@@ -204,9 +205,17 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val showSnackbarOverPlayer by remember { derivedStateOf { progress.value > .5f } }
         val showSheet = hasMedia && !hideBottomArea && !isInPipMode
         val showNavBar = !hideBottomArea && !isInPipMode
-        val useGlassNavigation = showNavBar && settings.glassNavigation && !reduceMotion
+        val useGlassNavigation = showNavBar && settings.navigationGlass.enabled && !reduceMotion
         // A uniform, theme-colored source keeps artwork and status colors out of the tab lenses.
-        val navigationBackdrop = rememberCanvasBackdrop { drawRect(backdropBackground) }
+        val neutralBackdrop = rememberCanvasBackdrop { drawRect(backdropBackground) }
+        val liveBackdrop = rememberLayerBackdrop {
+            drawRect(backdropBackground)
+            drawContent()
+        }
+        val liveNavigation = useGlassNavigation && settings.navigationGlass.liveBackground
+        val miniplayerAtRest by remember { derivedStateOf { progress.value <= .001f && !isDragging } }
+        val liveMiniplayer = showSheet && miniplayerAtRest && !reduceMotion && settings.appleMusicMode &&
+            settings.miniplayerGlass.enabled && settings.miniplayerGlass.liveBackground
         val pageScrollStates = remember { mutableStateMapOf<String, ScrollableState>() }
         val navigationScroll = rememberGlasmioNavigationScrollState(
             scrollState = pageScrollStates[currentRoute],
@@ -319,7 +328,9 @@ fun OmniApp(isInPipMode: Boolean = false) {
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(
+                    if (liveNavigation || liveMiniplayer) Modifier.layerBackdrop(liveBackdrop) else Modifier,
+                ),
                 bottomBar = {
                     val bottomPad =
                         when {
@@ -411,7 +422,10 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         LiquidNavigationBar(
-                            backdrop = navigationBackdrop.takeIf { useGlassNavigation },
+                            backdrop = if (useGlassNavigation) {
+                                if (liveNavigation) liveBackdrop else neutralBackdrop
+                            } else null,
+                            profile = settings.navigationGlass,
                             modifier = Modifier.weight(1f),
                             selectedRoute = currentRoute,
                             navigationScroll = navigationScroll,
@@ -444,7 +458,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                     onCollapse = { collapse() },
                     dragModifier = sheetDragModifier,
                     entrance = sheetEntrance.asState(),
-                    backdrop = navigationBackdrop,
+                    backdrop = if (liveMiniplayer) liveBackdrop else neutralBackdrop,
                 )
             }
             if (!isInPipMode) {
@@ -540,7 +554,7 @@ private fun PlayerSheet(
 
     if (showMini || dragging) {
         val compactSurface = settings.appleMusicMode
-        val useMiniGlass = compactSurface && miniAtRest && !dragging
+        val useMiniGlass = compactSurface && settings.miniplayerGlass.enabled && miniAtRest && !dragging
         val miniShape = RoundedCornerShape(MINI_CORNER)
         val miniColor = MaterialTheme.colorScheme.surfaceContainer
         Surface(
@@ -565,11 +579,12 @@ private fun PlayerSheet(
             Box(
                 Modifier.fillMaxSize()
                     .then(
-                        if (useMiniGlass) Modifier.drawBackdrop(
+                        if (useMiniGlass) Modifier.omniGlassSurface(
                             backdrop = backdrop,
-                            shape = { miniShape },
-                            effects = { if (!reduceMotion) lens(8.dp.toPx(), 10.dp.toPx()) },
-                            onDrawSurface = { drawRect(miniColor.copy(alpha = .72f)) },
+                            shape = miniShape,
+                            tint = miniColor,
+                            profile = settings.miniplayerGlass,
+                            allowEffects = !reduceMotion,
                         ) else Modifier,
                     )
                     .then(dragModifier)
