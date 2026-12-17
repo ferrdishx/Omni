@@ -1,5 +1,6 @@
 package com.omni.app.ui.player
 
+import com.omni.app.R
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -17,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -59,7 +62,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.omni.app.data.download.DownloadedMedia
@@ -75,7 +78,8 @@ import kotlin.math.roundToInt
 @Composable
 fun OmniPlayerScreen(
     viewModel: OmniPlayerViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    dragModifier: Modifier = Modifier
 ) {
     val currentMediaItem   by viewModel.currentMediaItem.collectAsStateWithLifecycle()
     val mediaMetadata      by viewModel.mediaMetadata.collectAsStateWithLifecycle()
@@ -93,9 +97,19 @@ fun OmniPlayerScreen(
     val library            by remember(viewModel) { viewModel.getLibraryMedia() }.collectAsStateWithLifecycle(emptyList())
 
     val context  = LocalContext.current
-    val prefs    = remember { UserPreferences(context) }
-    val settingsState by prefs.preferences.collectAsState(initial = OmniPreferences())
-    val settings = settingsState
+    val settings = com.omni.app.ui.theme.LocalOmniPreferences.current
+    remember { PlayerAppearance.initialize(context); true }
+    val appearance by PlayerAppearance.state.collectAsStateWithLifecycle()
+    val playerStyle = appearance.style
+    val reduceMotion = settings.reduceAnimations || settings.lowPerfMode || !appearance.motion
+    val recordRotation = remember { Animatable(0f) }
+    LaunchedEffect(isPlaying, playerStyle, reduceMotion) {
+        if (isPlaying && playerStyle == "Vinyl" && !reduceMotion) {
+            while (true) { recordRotation.animateTo(recordRotation.value + 360f, tween(18000, easing = LinearEasing)); recordRotation.snapTo(recordRotation.value % 360f) }
+        }
+    }
+    val coverPadding by animateDpAsState(if(playerStyle=="Minimal") 48.dp else if(playerStyle=="Vinyl") 18.dp else 24.dp, if(reduceMotion) snap() else tween(320), label="coverPadding")
+    val coverCorner by animateDpAsState(if(playerStyle=="Vinyl") 400.dp else if(playerStyle=="Minimal") 8.dp else 24.dp, if(reduceMotion) snap() else tween(320), label="coverShape")
     val showDetailedInfo = settings.showDetailedInfo
 
     val isDark = when (settings.themeMode) {
@@ -111,14 +125,23 @@ fun OmniPlayerScreen(
 
     val defaultBg = if (isDark) Color(0xFF0F0F14) else Color(0xFFF5F5F7)
     var dominantColor by remember { mutableStateOf(defaultBg) }
+    var vibrantColor by remember { mutableStateOf(Color(0xFF663346)) }
     val artworkUri = currentMediaItem?.mediaMetadata?.artworkUri
+    val density = LocalDensity.current
+    var artworkDragging by remember { mutableStateOf(false) }
+    var artworkDrag by remember { mutableFloatStateOf(0f) }
+    val artworkOffset by animateFloatAsState(
+        targetValue = if (reduceMotion) 0f else artworkDrag,
+        animationSpec = if (artworkDragging || reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 430f),
+        label = "artworkSwipe"
+    )
 
     LaunchedEffect(artworkUri, isDark) {
         if (artworkUri == null) { dominantColor = defaultBg; return@LaunchedEffect }
         try {
-            val loader  = coil.ImageLoader(context)
-            val req     = coil.request.ImageRequest.Builder(context).data(artworkUri).allowHardware(false).build()
-            val result  = loader.execute(req)
+            val req = ImageRequest.Builder(context).data(artworkUri)
+                .size(96).allowHardware(false).build()
+            val result = context.imageLoader.execute(req)
             val bitmap  = (result as? coil.request.SuccessResult)?.drawable?.let {
                 (it as? android.graphics.drawable.BitmapDrawable)?.bitmap
             }
@@ -127,6 +150,7 @@ fun OmniPlayerScreen(
                 val swatch  = palette.darkVibrantSwatch
                     ?: palette.dominantSwatch
                     ?: palette.darkMutedSwatch
+                vibrantColor = palette.vibrantSwatch?.let { Color(it.rgb) } ?: defaultBg
                 swatch?.let { dominantColor = Color(it.rgb).copy(alpha = 1f) }
             }
         } catch (_: Exception) {}
@@ -134,12 +158,19 @@ fun OmniPlayerScreen(
 
     val animDominant by animateColorAsState(
         targetValue = dominantColor,
-        animationSpec = tween(800, easing = EaseInOutQuart),
+        animationSpec = tween(if (reduceMotion) 0 else 420, easing = FastOutSlowInEasing),
         label = "dominantColor"
     )
 
+    val artworkBlur = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RenderEffect.createBlurEffect(64f, 64f, Shader.TileMode.CLAMP).asComposeRenderEffect()
+        } else null
+    }
+
     var isFullscreen         by remember { mutableStateOf(false) }
     var showControls         by remember { mutableStateOf(true) }
+    var showLyrics by remember { mutableStateOf(false) }
     val showPlaylist          = remember { mutableStateOf(false) }
     var showAddQueueMenu     by remember { mutableStateOf(false) }
     var showSleepTimerMenu   by remember { mutableStateOf(false) }
@@ -162,12 +193,17 @@ fun OmniPlayerScreen(
         }
     }
 
+    if(settings.appleMusicMode && !isVideo) {
+        MusicStylePlayer(viewModel,animDominant,reduceMotion,onNavigateBack,dragModifier,vibrantColor)
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(if (isDark) Color.Black else Color.White)
     ) {
-        if (!settings.lowPerfMode) {
+        if (!settings.lowPerfMode && playerStyle != "Minimal") {
             AsyncImage(
                 model = artworkUri,
                 contentDescription = null,
@@ -175,9 +211,7 @@ fun OmniPlayerScreen(
                     .fillMaxSize()
                     .graphicsLayer {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            renderEffect = RenderEffect
-                                .createBlurEffect(80f, 80f, Shader.TileMode.CLAMP)
-                                .asComposeRenderEffect()
+                            renderEffect = artworkBlur
                         }
                         alpha = if (isDark) 0.35f else 0.20f
                     },
@@ -197,9 +231,12 @@ fun OmniPlayerScreen(
                 )
         )
 
+        if(!isVideo && playerStyle == "Glass") AmbientPlayerLight(animDominant,isPlaying,reduceMotion,Modifier.fillMaxSize())
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(if(playerStyle=="Glass" && !isVideo) Color.White.copy(alpha=0.045f) else Color.Transparent)
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
@@ -240,15 +277,15 @@ fun OmniPlayerScreen(
                 }
 
                 IconButton(onClick = { showPlaybackSettings = true }) {
-                    Icon(Icons.Rounded.MoreVert, null, tint = if (isDark) Color.White else Color.Black)
+                    Icon(Icons.Rounded.Tune, "Player controls", tint = if (isDark) Color.White else Color.Black)
                 }
             }
 
             Spacer(Modifier.weight(0.08f))
 
             val artScale by animateFloatAsState(
-                targetValue = if (settings.lowPerfMode) 1f else (if (isPlaying) 1f else 0.93f),
-                animationSpec = if (settings.lowPerfMode) snap() else spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+                targetValue = if (reduceMotion || showLyrics) 1f else (if (isPlaying) 1f else 0.965f),
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 320f),
                 label = "artScale"
             )
 
@@ -256,47 +293,65 @@ fun OmniPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(if (isVideo && videoAspectRatio > 0f) videoAspectRatio else 1f)
-                    .padding(if (isVideo && videoAspectRatio > 1.2f) 0.dp else 24.dp)
+                    .padding(if (isVideo && videoAspectRatio > 1.2f) 0.dp else if(isVideo) 24.dp else coverPadding)
                     .graphicsLayer {
                         scaleX = artScale
                         scaleY = artScale
+                        translationX = artworkOffset
+                        rotationZ = (if (reduceMotion) 0f else artworkOffset / with(density) { 90.dp.toPx() } * 1.8f) + (if(playerStyle=="Vinyl" && !isVideo) recordRotation.value else 0f)
                     }
-                    .clip(RoundedCornerShape(if (isVideo && videoAspectRatio > 1.2f) 0.dp else 20.dp))
+                    .then(if (!isVideo && !showLyrics) Modifier.pointerInput(Unit) {
+                        val threshold = with(density) { 60.dp.toPx() }
+                        detectHorizontalDragGestures(
+                            onDragStart = { artworkDragging = true },
+                            onDragCancel = { artworkDrag = 0f; artworkDragging = false },
+                            onDragEnd = {
+                                if (artworkDrag < -threshold) viewModel.playNext()
+                                else if (artworkDrag > threshold) viewModel.playPrevious()
+                                artworkDrag = 0f
+                                artworkDragging = false
+                            },
+                            onHorizontalDrag = { change, delta ->
+                                change.consume()
+                                artworkDrag = (artworkDrag + delta).coerceIn(-threshold * 1.5f, threshold * 1.5f)
+                            }
+                        )
+                    } else Modifier)
+                    .clip(RoundedCornerShape(if (isVideo && videoAspectRatio > 1.2f) 0.dp else if(isVideo) 20.dp else coverCorner))
                     .background(Color(0xFF1A1A1A))
                     .clickable { if (isVideo) isFullscreen = true }
             ) {
-                AnimatedContent(
-                    targetState = artworkUri,
-                    transitionSpec = {
-                        if (settings.lowPerfMode) {
-                            fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
-                        } else {
-                            (fadeIn(animationSpec = tween(500)) + scaleIn(initialScale = 0.9f))
-                                .togetherWith(fadeOut(animationSpec = tween(500)))
+                if(showLyrics && !isVideo) {
+                    com.omni.app.ui.player.lyrics.LyricsPane(viewModel,reduceMotion)
+                } else if (isVideo && !isFullscreen) {
+                    AndroidView(
+                        factory = { ctx ->
+                            (android.view.LayoutInflater.from(ctx).inflate(R.layout.omni_player_view, null) as PlayerView).apply {
+                                player = mediaController
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                setKeepContentOnPlayerReset(true)
+                            }
+                        },
+                        update = { it.player = mediaController },
+                        onRelease = { it.player = null },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!isVideo) {
+                    Crossfade(
+                        targetState = artworkUri,
+                        animationSpec = tween(if (reduceMotion) 0 else 300),
+                        label = "artworkTransition"
+                    ) { targetUri ->
+                        Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) {
+                            if(playerStyle=="Vinyl") RecordGrooves()
+                            AsyncImage(
+                                model=targetUri,
+                                contentDescription=null,
+                                modifier=Modifier.fillMaxSize(if(playerStyle=="Vinyl") 0.60f else 1f).clip(if(playerStyle=="Vinyl") CircleShape else RoundedCornerShape(0.dp)),
+                                contentScale=ContentScale.Crop,
+                            )
                         }
-                    },
-                    label = "artworkTransition"
-                ) { targetUri ->
-                    if (isVideo && !isFullscreen) {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = mediaController
-                                    useController = false
-                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                    setKeepContentOnPlayerReset(true)
-                                }
-                            },
-                            update = { it.player = mediaController },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        AsyncImage(
-                            model = targetUri,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
                     }
                 }
             }
@@ -311,11 +366,11 @@ fun OmniPlayerScreen(
                 AnimatedContent(
                     targetState = currentMediaItem?.mediaMetadata?.title?.toString() ?: "Unknown Title",
                     transitionSpec = {
-                        if (settings.lowPerfMode) {
+                        if (reduceMotion) {
                             fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
                         } else {
-                            (slideInHorizontally { width -> width / 2 } + fadeIn())
-                                .togetherWith(slideOutHorizontally { width -> -width / 2 } + fadeOut())
+                            (slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(220)))
+                                .togetherWith(slideOutVertically(tween(180)) { -it / 4 } + fadeOut(tween(160)))
                         }
                     },
                     label = "titleTransition"
@@ -358,7 +413,7 @@ fun OmniPlayerScreen(
                 AnimatedContent(
                     targetState = displayArtist,
                     transitionSpec = {
-                        if (settings.lowPerfMode) {
+                        if (reduceMotion) {
                             fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
                         } else {
                             fadeIn(tween(400)).togetherWith(fadeOut(tween(400)))
@@ -384,6 +439,7 @@ fun OmniPlayerScreen(
                 accentColor = if (isDark) animDominant.lighten(0.6f) else animDominant,
                 isDark = isDark,
                 onSeek = { viewModel.seekTo(it) },
+                trackKey = currentMediaItem?.mediaId,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 28.dp)
@@ -394,13 +450,13 @@ fun OmniPlayerScreen(
             val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val isPressed by interactionSource.collectIsPressedAsState()
             val btnScale  by animateFloatAsState(
-                if (settings.lowPerfMode) 1f else (if (isPressed) 0.86f else 1f),
-                animationSpec = if (settings.lowPerfMode) snap() else spring(),
+                if (reduceMotion) 1f else (if (isPressed) 0.94f else 1f),
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 500f),
                 label = "btnScale"
             )
             val cornerDp  by animateDpAsState(
-                if (settings.lowPerfMode) 22.dp else (if (isPlaying) 22.dp else 36.dp),
-                animationSpec = if (settings.lowPerfMode) snap() else spring(),
+                if (reduceMotion) 22.dp else (if (isPlaying) 24.dp else 30.dp),
+                animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 500f),
                 label = "corner"
             )
 
@@ -417,14 +473,14 @@ fun OmniPlayerScreen(
                     isActive = shuffleModeEnabled,
                     activeColor = if (isDark) animDominant.lighten(0.7f) else animDominant,
                     onClick = { viewModel.toggleShuffle() },
-                    lowPerfMode = settings.lowPerfMode
+                    lowPerfMode = reduceMotion
                 )
                 ControlIcon(
                     icon = Icons.Rounded.SkipPrevious,
                     size = 44,
                     tint = if (isDark) Color.White else Color.Black,
                     onClick = { viewModel.playPrevious() },
-                    lowPerfMode = settings.lowPerfMode
+                    lowPerfMode = reduceMotion
                 )
 
                 Box(
@@ -439,10 +495,18 @@ fun OmniPlayerScreen(
                         ) { viewModel.playPause() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        null, tint = if (isDark) Color.Black else Color.White, modifier = Modifier.size(40.dp)
-                    )
+                    Crossfade(
+                        targetState = isPlaying,
+                        animationSpec = tween(if (reduceMotion) 0 else 160),
+                        label = "playbackButton"
+                    ) { playing ->
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "Pause" else "Play",
+                            tint = if (isDark) Color.Black else Color.White,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
                 }
 
                 ControlIcon(
@@ -450,7 +514,7 @@ fun OmniPlayerScreen(
                     size = 44,
                     tint = if (isDark) Color.White else Color.Black,
                     onClick = { viewModel.playNext() },
-                    lowPerfMode = settings.lowPerfMode
+                    lowPerfMode = reduceMotion
                 )
                 ControlIcon(
                     icon = when (repeatMode) {
@@ -461,7 +525,7 @@ fun OmniPlayerScreen(
                     isActive = repeatMode != Player.REPEAT_MODE_OFF,
                     activeColor = if (isDark) animDominant.lighten(0.7f) else animDominant,
                     onClick = { viewModel.toggleRepeatMode() },
-                    lowPerfMode = settings.lowPerfMode
+                    lowPerfMode = reduceMotion
                 )
             }
 
@@ -500,7 +564,7 @@ fun OmniPlayerScreen(
                 ) {
                     val favScale by animateFloatAsState(
                         targetValue = if (isFavorite) 1.25f else 1f,
-                        animationSpec = if (settings.lowPerfMode) snap() else spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                         label = "favScale"
                     )
                     IconButton(onClick = { viewModel.toggleFavorite() }) {
@@ -512,6 +576,9 @@ fun OmniPlayerScreen(
                         )
                     }
 
+                    if (!isVideo) IconButton(onClick = { showLyrics = !showLyrics }) {
+                        Icon(Icons.Rounded.Lyrics, contentDescription = "Lyrics")
+                    }
                     IconButton(onClick = { showPlaylist.value = true }) {
                         Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null,
                             tint = (if (isDark) Color.White else Color.Black).copy(alpha = 0.65f), modifier = Modifier.size(22.dp))
@@ -540,7 +607,7 @@ fun OmniPlayerScreen(
                 ) {
                     AndroidView(
                         factory = { ctx ->
-                            PlayerView(ctx).apply {
+                            (android.view.LayoutInflater.from(ctx).inflate(R.layout.omni_player_view, null) as PlayerView).apply {
                                 player = mediaController
                                 useController = false
                                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -548,6 +615,7 @@ fun OmniPlayerScreen(
                             }
                         },
                         update = { it.player = mediaController },
+                        onRelease = { it.player = null },
                         modifier = Modifier.fillMaxSize()
                     )
                     AnimatedVisibility(
@@ -606,15 +674,13 @@ fun OmniPlayerScreen(
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelMedium
                                 )
-                                Slider(
-                                    value = currentPosition.toFloat(),
-                                    onValueChange = { viewModel.seekTo(it.toLong()) },
-                                    valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Color.White,
-                                        activeTrackColor = Color.White,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                                    )
+                                PlayerProgressBar(
+                                    currentPosition=currentPosition,
+                                    duration=duration,
+                                    accentColor=Color.White,
+                                    isDark=true,
+                                    onSeek={viewModel.seekTo(it)},
+                                    trackKey=currentMediaItem?.mediaId,
                                 )
                             }
                         }
@@ -636,13 +702,7 @@ fun OmniPlayerScreen(
         }
 
         if (showPlaylist.value) {
-            PlaylistDrawer(
-                queue = viewModel.getQueue(),
-                currentMediaItem = currentMediaItem,
-                isDark = isDark,
-                onClose = { showPlaylist.value = false },
-                onSkipTo = { viewModel.skipToQueueItem(it) }
-            )
+            QueueSheet(viewModel, onClose = { showPlaylist.value = false })
         }
 
         if (showSleepTimerMenu) {
@@ -678,11 +738,10 @@ fun OmniPlayerScreen(
         }
 
         if (showPlaybackSettings) {
-            PlaybackSettingsDialog(
+            SoundControlsSheet(
                 viewModel = viewModel,
-                isDark = isDark,
-                onDismiss = { showPlaybackSettings = false },
-                onShowSleepTimer = { showPlaybackSettings = false; showSleepTimerMenu = true }
+                onClose = { showPlaybackSettings = false },
+                onSleepTimer = { showPlaybackSettings = false; showSleepTimerMenu = true }
             )
         }
     }
@@ -815,19 +874,30 @@ private fun PlayerProgressBar(
     accentColor: Color,
     isDark: Boolean,
     onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trackKey: String? = null,
 ) {
-    var isDragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember(trackKey) { mutableStateOf(false) }
+    var dragValue by remember(trackKey) { mutableFloatStateOf(0f) }
+    var pendingTarget by remember(trackKey) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(currentPosition,pendingTarget) {
+        pendingTarget?.let { if(kotlin.math.abs(currentPosition-it)<=150) pendingTarget=null }
+    }
+    LaunchedEffect(pendingTarget) {
+        if(pendingTarget!=null) { kotlinx.coroutines.delay(3200); pendingTarget=null }
+    }
+    val shownPosition=if(isDragging) dragValue.toLong() else pendingTarget ?: currentPosition
 
     Column(modifier = modifier) {
         Slider(
-            value = if (isDragging) dragValue else currentPosition.toFloat(),
+            value = shownPosition.toFloat().coerceIn(0f,duration.toFloat().coerceAtLeast(1f)),
             onValueChange = {
                 isDragging = true
+                pendingTarget = null
                 dragValue = it
             },
             onValueChangeFinished = {
+                pendingTarget = dragValue.toLong()
                 onSeek(dragValue.toLong())
                 isDragging = false
             },
@@ -842,7 +912,7 @@ private fun PlayerProgressBar(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(formatTime(if (isDragging) dragValue.toLong() else currentPosition),
+            Text(formatTime(shownPosition),
                 color = (if (isDark) Color.White else Color.Black).copy(alpha = 0.55f),
                 style = MaterialTheme.typography.labelSmall)
             Text(formatTime(duration),
@@ -921,171 +991,6 @@ private fun Color.lighten(by: Float): Color =
         green = (green + (1f - green) * by).coerceIn(0f, 1f),
         blue  = (blue  + (1f - blue)  * by).coerceIn(0f, 1f)
     )
-
-@Composable
-fun PlaybackSettingsDialog(
-    viewModel: OmniPlayerViewModel,
-    isDark: Boolean,
-    onDismiss: () -> Unit,
-    onShowSleepTimer: () -> Unit
-) {
-    val currentSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
-    val currentPitch by viewModel.playbackPitch.collectAsStateWithLifecycle()
-
-    var tempSpeed by remember { mutableFloatStateOf(currentSpeed) }
-    var tempPitch by remember { mutableFloatStateOf(currentPitch) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = if (isDark) Color(0xFF1C1C1E) else Color.White,
-            modifier = Modifier.fillMaxWidth().padding(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp).fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("Audio settings",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (isDark) Color.White else Color.Black)
-
-                Spacer(Modifier.height(28.dp))
-                PlaybackSlider("Playback speed", tempSpeed, 0.5f..4.0f,
-                    { tempSpeed = it }, "x", isDark)
-                Spacer(Modifier.height(28.dp))
-                PlaybackSlider("Pitch", tempPitch, 0.5f..2.0f,
-                    { tempPitch = it }, "", isDark)
-                Spacer(Modifier.height(28.dp))
-
-                Button(
-                    onClick = onShowSleepTimer,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = (if (isDark) Color.White else Color.Black).copy(alpha = 0.10f),
-                        contentColor = if (isDark) Color.White else Color.Black
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Rounded.Timer, null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text("Sleep Timer", fontWeight = FontWeight.Bold)
-                }
-
-                Spacer(Modifier.height(20.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(
-                        onClick = {
-                            tempSpeed = 1f
-                            tempPitch = 1f
-                            viewModel.setPlaybackSpeed(1f)
-                            viewModel.setPitch(1f)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Reset", color = (if (isDark) Color.White else Color.Black).copy(alpha = 0.6f)) }
-                    Button(
-                        onClick = {
-                            viewModel.setPlaybackSpeed(tempSpeed)
-                            viewModel.setPitch(tempPitch)
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) { Text("Done", fontWeight = FontWeight.Bold) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun PlaybackSlider(
-    label: String, value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit, unit: String,
-    isDark: Boolean
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(label, color = (if (isDark) Color.White else Color.Black).copy(alpha = 0.6f),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-            AnimatedContent(targetState = value, label = "val") {
-                Text(String.format(Locale.getDefault(), "%.2f%s", it, unit),
-                    color = if (isDark) Color.White else Color.Black, style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Slider(
-            value = value,
-            onValueChange = { onValueChange((it * 20f).roundToInt() / 20f) },
-            valueRange = valueRange,
-            colors = SliderDefaults.colors(
-                thumbColor = if (isDark) Color.White else Color.Black,
-                activeTrackColor = if (isDark) Color.White else Color.Black,
-                inactiveTrackColor = (if (isDark) Color.White else Color.Black).copy(alpha = 0.1f)
-            )
-        )
-    }
-}
-
-@Composable
-fun PlaylistDrawer(
-    queue: List<androidx.media3.common.MediaItem>,
-    currentMediaItem: androidx.media3.common.MediaItem?,
-    isDark: Boolean,
-    onClose: () -> Unit,
-    onSkipTo: (Int) -> Unit
-) {
-    Surface(modifier = Modifier.fillMaxSize(), color = (if (isDark) Color.Black else Color.White).copy(alpha = 0.95f)) {
-        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("Up Next", color = if (isDark) Color.White else Color.Black,
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, null, tint = if (isDark) Color.White else Color.Black) }
-            }
-            Spacer(Modifier.height(16.dp))
-            androidx.compose.foundation.lazy.LazyColumn {
-                items(queue.size) { index ->
-                    val item      = queue[index]
-                    val isCurrent = item.mediaId == currentMediaItem?.mediaId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSkipTo(index) }
-                            .background(
-                                if (isCurrent) (if (isDark) Color.White else Color.Black).copy(alpha = 0.08f) else Color.Transparent,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AsyncImage(
-                            model = item.mediaMetadata.artworkUri,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                item.mediaMetadata.title?.toString() ?: "Unknown",
-                                color = if (isCurrent) MaterialTheme.colorScheme.primary else (if (isDark) Color.White else Color.Black),
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                item.mediaMetadata.artist?.toString() ?: "Unknown",
-                                color = Color.Gray, style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 private fun formatTime(ms: Long): String {
     val s = ms / 1000

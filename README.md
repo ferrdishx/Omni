@@ -66,7 +66,7 @@ Paste the repo URL into [Obtainium](https://obtainium.imranr.dev/) and it handle
 https://github.com/ferrdishx/Omni
 ```
 
-**Requirements:** Android 8.0+ · ARM64 / ARMv7 / x86_64
+**Requirements:** Android 12+ · ARM64 / ARMv7 / x86_64
 
 ---
 
@@ -81,11 +81,14 @@ On first launch, Omni downloads the yt-dlp engine (~15MB). This happens once.
 ## Build from Source
 
 ```bash
-git clone https://github.com/ferrdishx/omni.git
-cd omni
+git clone https://github.com/ferrdishx/Omni.git
+cd Omni
+./gradlew :app:assembleDebug
 ```
 
-Open in Android Studio Hedgehog or newer, sync Gradle, run. JDK 17 and Android SDK 35 required.
+Install JDK 21, Android SDK Platform 37.1 and Android SDK Build-Tools 37.0.0 before building.
+Use `gradlew.bat` on Windows. The debug APKs are available in `app/build/outputs/apk/debug/`.
+Omni Preview installs alongside the public release and has independent settings and history.
 
 ---
 
@@ -120,6 +123,7 @@ Omni is built on top of other open source work. A few things worth calling out s
 | [youtubedl-android](https://github.com/yausername/youtubedl-android) | yt-dlp wrapper | GPL-3.0 |
 | [ffmpeg-kit](https://github.com/arthenica/ffmpeg-kit) | FFmpeg for Android | LGPL-3.0 |
 | [Media3 (ExoPlayer)](https://github.com/androidx/media) | Playback | Apache-2.0 |
+| [Glasmio by neoruaa](https://github.com/neoruaa/Glasmio) | Library and player context menus | Apache-2.0 |
 | [Coil](https://github.com/coil-kt/coil) | Image loading | Apache-2.0 |
 | [Room](https://developer.android.com/training/data-storage/room) | Local database | Apache-2.0 |
 | [DataStore](https://developer.android.com/topic/libraries/architecture/datastore) | Preferences | Apache-2.0 |

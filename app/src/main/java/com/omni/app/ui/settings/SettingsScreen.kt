@@ -29,9 +29,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.omni.app.data.prefs.OmniPreferences
+import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.data.prefs.UserPreferences
 import kotlinx.coroutines.launch
+import com.omni.app.ui.player.OmniPlayerViewModel
+import com.omni.app.ui.player.SoundControlsSheet
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 val VIDEO_QUALITIES  = listOf("Best available", "4K (2160p)", "1440p", "1080p", "720p", "480p", "360p")
 val VIDEO_FORMATS    = listOf("MP4", "MKV", "WEBM", "AVI", "MOV")
@@ -44,11 +47,16 @@ val FONT_FAMILIES    = listOf("System default", "Inter", "Roboto", "Poppins", "S
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit = {}) {
+fun SettingsScreen(onBack: () -> Unit = {}, playerViewModel: OmniPlayerViewModel = viewModel()) {
     val context = LocalContext.current
     val prefs = remember { UserPreferences(context) }
-    val state by prefs.preferences.collectAsState(initial = OmniPreferences())
+    val state = LocalOmniPreferences.current
     val scope = rememberCoroutineScope()
+
+    var showGlassSettings by remember { mutableStateOf(false) }
+    var showSound by remember { mutableStateOf(false) }
+    var showStorage by remember { mutableStateOf(false) }
+    var searchSettings by remember { mutableStateOf("") }
 
     var expandedCategory by remember { mutableStateOf<String?>(null) }
 
@@ -94,23 +102,15 @@ fun SettingsScreen(onBack: () -> Unit = {}) {
             )
         }
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .height(52.dp),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.Gray)
-                Spacer(Modifier.width(12.dp))
-                Text("Search", color = Color.Gray)
-            }
-        }
+        OutlinedTextField(
+            value = searchSettings,
+            onValueChange = { searchSettings = it },
+            placeholder = { Text("Search settings") },
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            singleLine = true,
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp)
+        )
 
         Column(
             modifier = Modifier
@@ -118,110 +118,145 @@ fun SettingsScreen(onBack: () -> Unit = {}) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
-            SettingsCategoryItem(
-                icon = Icons.Rounded.Palette,
-                iconColor = Color(0xFF3F51B5),
-                title = "Appearance",
-                description = "Change the theme and app colors",
-                isExpanded = expandedCategory == "Appearance",
-                onClick = { expandedCategory = if (expandedCategory == "Appearance") null else "Appearance" }
-            ) {
-                SubSettingItem("Theme", state.themeMode) { showThemeDialog = true }
-                SubSettingToggle("Dynamic colors", "Material You (Android 12+)", state.dynamicColor) {
-                    scope.launch { prefs.setDynamicColor(it) }
-                }
-                if (!state.dynamicColor) {
-                    SubSettingItem("Accent color", state.accentColor) { showAccentDialog = true }
-                }
-                SubSettingItem("UI style", state.uiStyle) { showUiStyleDialog = true }
-                SubSettingItem("Font", state.fontFamily) { showFontDialog = true }
-            }
-
-            SettingsCategoryItem(
-                icon = Icons.Rounded.PlayCircle,
-                iconColor = Color(0xFFE91E63),
-                title = "Playback Screen",
-                description = "Customize the playback screen",
-                isExpanded = expandedCategory == "Player",
-                onClick = { expandedCategory = if (expandedCategory == "Player") null else "Player" }
-            ) {
-                SubSettingToggle("Advanced Mode", "Show more controls in the player", state.advancedMode) {
-                    scope.launch { prefs.setAdvancedMode(it) }
-                }
-                SubSettingToggle("Detailed Info", "Show technical info (codec, bitrate) in player", state.showDetailedInfo) {
-                    scope.launch { prefs.setShowDetailedInfo(it) }
-                }
-                SubSettingItem("Default video quality", state.videoQuality) { showVideoQualityDialog = true }
-            }
-
-            SettingsCategoryItem(
-                icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                iconColor = Color(0xFF3F51B5),
-                title = "Audio",
-                description = "Sound and quality settings",
-                isExpanded = expandedCategory == "Audio",
-                onClick = { expandedCategory = if (expandedCategory == "Audio") null else "Audio" }
-            ) {
-                SubSettingItem("Audio format", state.audioFormat) { showAudioFormatDialog = true }
-                SubSettingItem("Audio quality", state.audioQuality) { showAudioQualityDialog = true }
-            }
-
-            SettingsCategoryItem(
-                icon = Icons.Rounded.SettingsInputComponent,
-                iconColor = Color(0xFF009688),
-                title = "Personalize",
-                description = "Customize the user interface and downloads",
-                isExpanded = expandedCategory == "Personalize",
-                onClick = { expandedCategory = if (expandedCategory == "Personalize") null else "Personalize" }
-            ) {
-                SubSettingItem("Max concurrent downloads", state.concurrentDownloads.toString()) { showConcurrentDialog = true }
-                SubSettingToggle("Prefer 60fps", "Always try to fetch 60fps videos", state.prefer60fps) {
-                    scope.launch { prefs.setPrefer60fps(it) }
-                }
-                SubSettingToggle("Auto max quality", "Select highest quality by default", state.maxQuality) {
-                    scope.launch { prefs.setMaxQuality(it) }
+            if (searchSettings.isBlank() || "appearance theme colors glass font".contains(searchSettings, ignoreCase = true)) {
+                SettingsCategoryItem(
+                    icon = Icons.Rounded.Palette,
+                    iconColor = Color(0xFF3F51B5),
+                    title = "Appearance",
+                    description = "Change the theme and app colors",
+                    isExpanded = expandedCategory == "Appearance",
+                    onClick = { expandedCategory = if (expandedCategory == "Appearance") null else "Appearance" }
+                ) {
+                    SubSettingItem("Liquid Glass", "Navigation and miniplayer") { showGlassSettings = true }
+                    SubSettingItem("Theme", state.themeMode) { showThemeDialog = true }
+                    SubSettingToggle("Dynamic colors", "Material You (Android 12+)", state.dynamicColor) {
+                        scope.launch { prefs.setDynamicColor(it) }
+                    }
+                    if (!state.dynamicColor) {
+                        SubSettingItem("Accent color", state.accentColor) { showAccentDialog = true }
+                    }
+                    SubSettingItem("UI style", state.uiStyle) { showUiStyleDialog = true }
+                    SubSettingItem("Font", state.fontFamily) { showFontDialog = true }
                 }
             }
 
-            SettingsCategoryItem(
-                icon = Icons.Rounded.Image,
-                iconColor = Color(0xFF882C3D),
-                title = "Images",
-                description = "Cover and thumbnail settings",
-                isExpanded = expandedCategory == "Images",
-                onClick = { expandedCategory = if (expandedCategory == "Images") null else "Images" }
-            ) {
-                SubSettingToggle("Embed covers", "Add cover art to downloaded files", state.embedThumbnail) {
-                    scope.launch { prefs.setEmbedThumbnail(it) }
+            if (searchSettings.isBlank() || "playback player quality".contains(searchSettings, ignoreCase = true)) {
+                SettingsCategoryItem(
+                    icon = Icons.Rounded.PlayCircle,
+                    iconColor = Color(0xFFE91E63),
+                    title = "Playback Screen",
+                    description = "Customize the playback screen",
+                    isExpanded = expandedCategory == "Player",
+                    onClick = { expandedCategory = if (expandedCategory == "Player") null else "Player" }
+                ) {
+                    SubSettingToggle("Advanced Mode", "Show more controls in the player", state.advancedMode) {
+                        scope.launch { prefs.setAdvancedMode(it) }
+                    }
+                    SubSettingToggle("Detailed Info", "Show technical info (codec, bitrate) in player", state.showDetailedInfo) {
+                        scope.launch { prefs.setShowDetailedInfo(it) }
+                    }
+                    SubSettingItem("Default video quality", state.videoQuality) { showVideoQualityDialog = true }
                 }
             }
 
-            SettingsCategoryItem(
-                icon = Icons.Rounded.Category,
-                iconColor = Color(0xFF1A4585),
-                title = "Performance",
-                description = "Settings for slower devices",
-                isExpanded = expandedCategory == "Other",
-                onClick = { expandedCategory = if (expandedCategory == "Other") null else "Other" }
-            ) {
-                SubSettingToggle("Low performance mode", "Disables all animations, blurs and visual effects", state.lowPerfMode) {
-                    scope.launch {
-                        prefs.setLowPerfMode(it)
-                        prefs.setReduceAnimations(it)
+            if (searchSettings.isBlank() || "audio sound equalizer bass speed pitch format quality".contains(searchSettings, ignoreCase = true)) {
+                SettingsCategoryItem(
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    iconColor = Color(0xFF3F51B5),
+                    title = "Audio",
+                    description = "Sound and quality settings",
+                    isExpanded = expandedCategory == "Audio",
+                    onClick = { expandedCategory = if (expandedCategory == "Audio") null else "Audio" }
+                ) {
+                    SubSettingItem("Equalizer & playback", "Sound controls, presets and effects") { showSound = true }
+                    SubSettingItem("Audio format", state.audioFormat) { showAudioFormatDialog = true }
+                    SubSettingItem("Audio quality", state.audioQuality) { showAudioQualityDialog = true }
+                }
+            }
+
+            if (searchSettings.isBlank() || "personalize downloads concurrent fps".contains(searchSettings, ignoreCase = true)) {
+                SettingsCategoryItem(
+                    icon = Icons.Rounded.SettingsInputComponent,
+                    iconColor = Color(0xFF009688),
+                    title = "Personalize",
+                    description = "Customize the user interface and downloads",
+                    isExpanded = expandedCategory == "Personalize",
+                    onClick = { expandedCategory = if (expandedCategory == "Personalize") null else "Personalize" }
+                ) {
+                    SubSettingItem("Max concurrent downloads", state.concurrentDownloads.toString()) { showConcurrentDialog = true }
+                    SubSettingToggle("Prefer 60fps", "Always try to fetch 60fps videos", state.prefer60fps) {
+                        scope.launch { prefs.setPrefer60fps(it) }
+                    }
+                    SubSettingToggle("Auto max quality", "Select highest quality by default", state.maxQuality) {
+                        scope.launch { prefs.setMaxQuality(it) }
                     }
                 }
             }
 
-            SettingsCategoryItem(
-                icon = Icons.Rounded.Info,
-                iconColor = Color(0xFF2E5936),
-                title = "About",
-                description = "App info and version",
-                isExpanded = expandedCategory == "About",
-                onClick = { expandedCategory = if (expandedCategory == "About") null else "About" }
-            ) {
-                SubSettingItem("Version", "Omni 1.1") { }
-                EngineUpdateItem()
+            if (searchSettings.isBlank() || "images artwork covers thumbnails".contains(searchSettings, ignoreCase = true)) {
+                SettingsCategoryItem(
+                    icon = Icons.Rounded.Image,
+                    iconColor = Color(0xFF882C3D),
+                    title = "Images",
+                    description = "Cover and thumbnail settings",
+                    isExpanded = expandedCategory == "Images",
+                    onClick = { expandedCategory = if (expandedCategory == "Images") null else "Images" }
+                ) {
+                    SubSettingToggle("Embed covers", "Add cover art to downloaded files", state.embedThumbnail) {
+                        scope.launch { prefs.setEmbedThumbnail(it) }
+                    }
+                }
+            }
+
+            if (searchSettings.isBlank() || "performance animations".contains(searchSettings, ignoreCase = true)) {
+                SettingsCategoryItem(
+                    icon = Icons.Rounded.Category,
+                    iconColor = Color(0xFF1A4585),
+                    title = "Performance",
+                    description = "Settings for slower devices",
+                    isExpanded = expandedCategory == "Other",
+                    onClick = { expandedCategory = if (expandedCategory == "Other") null else "Other" }
+                ) {
+                    SubSettingToggle("Low performance mode", "Disables all animations, blurs and visual effects", state.lowPerfMode) {
+                        scope.launch {
+                            prefs.setLowPerfMode(it)
+                            prefs.setReduceAnimations(it)
+                        }
+                    }
+                }
+            }
+
+            if (searchSettings.isBlank() || "storage cache temporary files".contains(searchSettings, ignoreCase = true)) {
+                SettingsCategoryItem(
+                    icon = Icons.Rounded.Storage,
+                    iconColor = MaterialTheme.colorScheme.primary,
+                    title = "Storage",
+                    description = "Media, artwork, cache and temporary downloads",
+                    isExpanded = expandedCategory == "Storage",
+                    onClick = { expandedCategory = if (expandedCategory == "Storage") null else "Storage" }
+                ) {
+                    SubSettingItem("Manage storage", "View usage and clean temporary data") { showStorage = true }
+                }
+            }
+
+            if (searchSettings.isBlank() || "about version engine update".contains(searchSettings, ignoreCase = true)) {
+                SettingsCategoryItem(
+                    icon = Icons.Rounded.Info,
+                    iconColor = Color(0xFF2E5936),
+                    title = "About",
+                    description = "App info and version",
+                    isExpanded = expandedCategory == "About",
+                    onClick = { expandedCategory = if (expandedCategory == "About") null else "About" }
+                ) {
+                    val version = remember {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                    }
+                    Text("Omni $version", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    TextButton(onClick = {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/Kyant0/AndroidLiquidGlass")))
+                    }) { Text("Liquid glass · Backdrop by Kyant0 · Apache 2.0") }
+                    EngineUpdateItem()
+                }
             }
 
             Spacer(Modifier.height(32.dp))
@@ -238,6 +273,23 @@ fun SettingsScreen(onBack: () -> Unit = {}) {
             scope.launch { prefs.setAccentColor(it) }
             showAccentDialog = false
         }
+    if (showGlassSettings) {
+        GlassSettingsDialog(
+            navigation = state.navigationGlass,
+            miniplayer = state.miniplayerGlass,
+            reducedEffects = state.lowPerfMode || state.reduceAnimations,
+            onDismiss = { showGlassSettings = false },
+            onApply = { navigation, miniplayer ->
+                scope.launch {
+                    prefs.setGlassProfiles(navigation, miniplayer)
+                    showGlassSettings = false
+                }
+            },
+        )
+    }
+    if (showSound) SoundControlsSheet(playerViewModel, onClose = { showSound = false })
+    if (showStorage) StorageDialog(onClose = { showStorage = false })
+
     if (showAudioFormatDialog)
         OptionsDialog("Audio Format", AUDIO_FORMATS, state.audioFormat, { showAudioFormatDialog = false }) {
             scope.launch { prefs.setAudioFormat(it) }
@@ -332,7 +384,7 @@ fun EngineUpdateItem() {
         "error"     -> "Update failed. Check internet." to MaterialTheme.colorScheme.error
         else        -> {
             val version = try {
-                YoutubeDL.getInstance().version(context) ?: "Unknown"
+                com.omni.app.data.ytdlp.YtDlpManager.currentVersion(context)
             } catch (e: Exception) { "Unknown" }
             "yt-dlp $version · tap to update" to MaterialTheme.colorScheme.onSurfaceVariant
         }

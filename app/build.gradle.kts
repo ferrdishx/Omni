@@ -1,29 +1,67 @@
+import java.io.File
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.ksp)
 }
 
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += listOf("-Xskip-metadata-version-check")
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
     }
 }
 
+val engineResources = layout.buildDirectory.dir("generated/engineResources")
+val bundleDownloadEngine by tasks.registering {
+    val binary = engineResources.map { it.file("raw/ytdlp") }
+    outputs.file(binary)
+    doLast {
+        val target = binary.get().asFile
+        target.parentFile.mkdirs()
+        val temporary = File(target.parentFile, "ytdlp.tmp")
+        try {
+            val connection = URI(
+                "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp"
+            ).toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }
+            connection.getInputStream().use { input ->
+                temporary.outputStream().use { output -> input.copyTo(output) }
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(temporary.readBytes())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            check(digest == "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d") {
+                "Download engine checksum does not match"
+            }
+            check(temporary.renameTo(target)) { "Could not install the bundled download engine" }
+        } finally {
+            temporary.delete()
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(bundleDownloadEngine) }
+
+val previewKeystore = providers.gradleProperty("omni.previewKeystore").orNull
+
 android {
+    sourceSets.getByName("main").res.srcDir(engineResources.get().asFile)
     namespace = "com.omni.app"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.omni.app"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1_beta"
+        versionCode = 23
+        versionName = "1.9.7"
+        manifestPlaceholders["omniAppLabel"] = "@string/app_name"
     }
 
     splits {
@@ -35,7 +73,16 @@ android {
         }
     }
 
+    if (previewKeystore != null) {
+        signingConfigs.getByName("debug").storeFile = file(previewKeystore)
+    }
+
     buildTypes {
+        debug {
+            applicationIdSuffix = if (previewKeystore != null) ".preview" else ".ci"
+            versionNameSuffix = "-preview"
+            manifestPlaceholders["omniAppLabel"] = if (previewKeystore != null) "Omni Preview" else "Omni CI Preview"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = false
@@ -68,8 +115,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -77,17 +124,18 @@ android {
     }
 
     packaging {
+        dex.useLegacyPackaging = true
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
 }
 
-composeCompiler {
-    enableStrongSkippingMode = true
-}
-
 dependencies {
+    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.6")
+    implementation("io.github.kyant0:backdrop:1.0.6")
+    implementation("io.github.kyant0:shapes:1.2.0")
     implementation(libs.youtubedl.android)
     implementation(libs.ffmpeg.android)
     implementation(libs.androidx.core.ktx)
@@ -99,7 +147,6 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.compose.fonts)
     implementation(libs.coil.compose)
     implementation(libs.coil.video)

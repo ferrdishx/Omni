@@ -6,7 +6,15 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,14 +40,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.SubcomposeAsyncImage
 import coil.decode.VideoFrameDecoder
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.ui.theme.LocalOmniDimensions
 import com.omni.app.data.prefs.OmniPreferences
-import com.omni.app.data.prefs.UserPreferences
+import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.data.download.*
 import java.io.File
 
@@ -50,12 +60,30 @@ fun DownloadsScreen(
     playerViewModel: com.omni.app.ui.player.OmniPlayerViewModel,
     onNavigateToPlayer: () -> Unit = {}
 ) {
-    val activeDownloads by viewModel.activeDownloads.collectAsState()
-    val scannedFiles by viewModel.scannedFiles.collectAsState()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val activeDownloads = remember(downloads) {
+        downloads.filter { it.status != DownloadStatus.COMPLETED }
+    }
+    val scannedFiles by viewModel.scannedFiles.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val prefs = remember { UserPreferences(context) }
-    val settings by prefs.preferences.collectAsState(initial = OmniPreferences())
+    val settings = LocalOmniPreferences.current
+    val batchGroups = remember(downloads, activeDownloads) {
+        val activeBatches = activeDownloads.mapNotNull { it.batchId }.toSet()
+        if (activeBatches.isEmpty()) emptyMap()
+        else downloads.filter { it.batchId in activeBatches }.groupBy { it.batchId }
+    }
     val listState = rememberLazyListState()
+    BindNavigationScroll(listState)
+    val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
+    val visibleCompleted = remember(scannedFiles, activeDownloads) {
+        val pendingIds = activeDownloads.mapTo(mutableSetOf()) { it.id }
+        // Omni jobs store a UUID. The folder scanners use the source path or URI as the ID.
+        scannedFiles.filter { media ->
+            media.id !in pendingIds &&
+                !com.omni.app.data.library.FolderLibrary.isDocument(media.filePath) &&
+                runCatching { java.util.UUID.fromString(media.id).toString() == media.id }.getOrDefault(false)
+        }
+    }
     val dimensions = LocalOmniDimensions.current
 
     Scaffold(
@@ -86,10 +114,8 @@ fun DownloadsScreen(
             contentPadding = PaddingValues(bottom = 170.dp)
         ) {
             if (activeDownloads.isNotEmpty()) {
-                val batchGroups = activeDownloads.groupBy { it.batchId }.filterKeys { it != null }
-
                 if (batchGroups.isNotEmpty()) {
-                    items(batchGroups.keys.toList().filterNotNull()) { batchId ->
+                    items(batchGroups.keys.filterNotNull(), key = { "playlist-$it" }) { batchId ->
                         val items = batchGroups[batchId] ?: emptyList()
                         val completedCount = items.count { it.status == DownloadStatus.COMPLETED }
                         val totalCount = items.size
@@ -106,17 +132,28 @@ fun DownloadsScreen(
 
                 item {
                     Text(
-                        "Active downloads",
+                        "Download queue",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
-                items(activeDownloads, key = { it.id }) { item ->
-                    ActiveDownloadItem(item, settings = settings, onCancel = { viewModel.cancel(item.id) })
+                items(activeDownloads, key = { "download-${it.id}" }) { item ->
+                    ActiveDownloadItem(
+                        item = item,
+                        settings = settings,
+                        onCancel = { viewModel.cancel(item.id) },
+                        onRetry = { viewModel.retry(item.id) },
+                        onDismiss = { viewModel.remove(item.id) },
+                        modifier = if (reduceMotion) Modifier else Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = spring(dampingRatio = 1f, stiffness = 420f),
+                            fadeOutSpec = tween(140)
+                        )
+                    )
                 }
             }
 
-            if (scannedFiles.isNotEmpty()) {
+            if (visibleCompleted.isNotEmpty()) {
                 item {
                     Text(
                         "Recently completed",
@@ -124,7 +161,7 @@ fun DownloadsScreen(
                         modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                     )
                 }
-                items(scannedFiles, key = { it.filePath }) { media ->
+                items(visibleCompleted, key = { "download-${it.id}" }) { media ->
                     CompletedMediaItem(
                         media = media,
                         settings = settings,
@@ -132,6 +169,7 @@ fun DownloadsScreen(
                             val download = DownloadEntity(
                                 id = media.id,
                                 title = media.title,
+                                author = media.author,
                                 filePath = media.filePath,
                                 thumbnail = media.thumbnailUrl,
                                 type = if (media.isAudio) "audio" else "video",
@@ -142,12 +180,17 @@ fun DownloadsScreen(
                             playerViewModel.play(download)
                             onNavigateToPlayer()
                         },
-                        onDelete = { viewModel.deleteMedia(media) }
+                        onDelete = { viewModel.deleteMedia(media) },
+                        modifier = if (reduceMotion) Modifier else Modifier.animateItem(
+                            fadeInSpec = tween(260),
+                            placementSpec = spring(dampingRatio = 1f, stiffness = 420f),
+                            fadeOutSpec = tween(140)
+                        )
                     )
                 }
             }
 
-            if (activeDownloads.isEmpty() && scannedFiles.isEmpty()) {
+            if (activeDownloads.isEmpty() && visibleCompleted.isEmpty()) {
                 item {
                     Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
                         Text("No downloads yet", color = Color.Gray)
@@ -220,12 +263,52 @@ fun BatchProgressHeader(
 }
 
 @Composable
-fun ActiveDownloadItem(item: DownloadItem, settings: OmniPreferences, onCancel: () -> Unit) {
+private fun ActiveDownloadItem(
+    item: DownloadItem,
+    settings: OmniPreferences,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val dimensions = LocalOmniDimensions.current
     val isCompact = settings.uiStyle == "Compact"
 
+    var showErrorDetails by remember(item.id) { mutableStateOf(false) }
+    if (showErrorDetails) {
+        AlertDialog(
+            onDismissRequest = { showErrorDetails = false },
+            title = { Text("Download details") },
+            text = {
+                SelectionContainer {
+                    Text(
+                        item.errorDetails ?: item.errorMessage.orEmpty(),
+                        modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showErrorDetails = false }) { Text("Close") }
+            }
+        )
+    }
+
+    val canRetry = item.status == DownloadStatus.FAILED || item.status == DownloadStatus.CANCELLED
+    val statusLabel = when (item.status) {
+        DownloadStatus.QUEUED -> "Queued"
+        DownloadStatus.FETCHING_INFO -> "Preparing download"
+        DownloadStatus.DOWNLOADING -> "${item.progress.toInt()}%"
+        DownloadStatus.CONVERTING -> "Processing file"
+        DownloadStatus.EMBEDDING -> "Writing metadata"
+        DownloadStatus.SAVING -> "Adding to library"
+        DownloadStatus.COMPLETED -> "Completed"
+        DownloadStatus.FAILED -> "Failed"
+        DownloadStatus.CANCELLED -> "Cancelled"
+    }
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(dimensions.cornerRadius),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
     ) {
@@ -273,52 +356,110 @@ fun ActiveDownloadItem(item: DownloadItem, settings: OmniPreferences, onCancel: 
                         .height(if (isCompact) 2.dp else 4.dp)
                         .clip(RoundedCornerShape(2.dp))
                 ) {
-                    LinearProgressIndicator(
-                        progress = { item.progress / 100f },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (item.status in setOf(DownloadStatus.FETCHING_INFO, DownloadStatus.CONVERTING, DownloadStatus.EMBEDDING, DownloadStatus.SAVING)) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxSize())
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { (item.progress / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
                     if (item.status == DownloadStatus.DOWNLOADING && !settings.reduceAnimations) {
                         ShimmerProgress(Modifier.fillMaxSize())
                     }
                 }
-                if (!isCompact || settings.showDetailedInfo) {
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            if (item.progress <= 0f && item.status == DownloadStatus.DOWNLOADING) "Starting download..."
-                            else "${item.progress.toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.Gray
-                        )
-                        if (settings.showDetailedInfo) {
-                            Text("${item.speed} • ${item.eta}", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(statusLabel, style = MaterialTheme.typography.labelSmall)
+                    if (item.status == DownloadStatus.DOWNLOADING && item.speed.isNotBlank() && !isCompact) {
+                        val detail = if (settings.showDetailedInfo && item.eta.isNotBlank()) {
+                            "${item.speed} · ${item.eta}"
                         } else {
-                            Text(item.speed, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                            item.speed
                         }
+                        Text(detail, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+                if (item.fileSize.isNotBlank()) {
+                    Text(item.fileSize, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                item.errorMessage?.takeIf { item.status == DownloadStatus.FAILED && it.isNotBlank() }?.let { error ->
+                    Text(
+                        error.trim(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    TextButton(onClick = { showErrorDetails = true }) { Text("Details") }
+                }
             }
-            IconButton(onClick = onCancel, modifier = Modifier.size(dimensions.iconSize * 1.5f)) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = Color.Gray, modifier = Modifier.size(dimensions.iconSize))
+            if (canRetry) {
+                Column {
+                    IconButton(onClick = onRetry) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Retry")
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss")
+                    }
+                }
+            } else {
+                IconButton(onClick = onCancel, enabled = item.status != DownloadStatus.SAVING) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Cancel")
+                }
             }
         }
     }
 }
 
 @Composable
-fun CompletedMediaItem(media: DownloadedMedia, settings: OmniPreferences, onClick: () -> Unit, onDelete: () -> Unit) {
+fun CompletedMediaItem(
+    media: DownloadedMedia,
+    settings: OmniPreferences,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     var showMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val dimensions = LocalOmniDimensions.current
     val isCompact = settings.uiStyle == "Compact"
 
+    val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !reduceMotion) 0.985f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 650f),
+        label = "completedPress"
+    )
+    var fresh by remember(media.id) {
+        mutableStateOf(!reduceMotion && System.currentTimeMillis() - media.timestamp in 0L..6_000L)
+    }
+    LaunchedEffect(media.id) {
+        if (fresh) {
+            delay(1_200L)
+            fresh = false
+        }
+    }
+    val completionTint by animateColorAsState(
+        targetValue = if (fresh) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+            else androidx.compose.ui.graphics.Color.Transparent,
+        animationSpec = tween(if (reduceMotion) 0 else 650),
+        label = "completedHighlight"
+    )
+
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .clip(RoundedCornerShape(dimensions.cornerRadius))
-            .clickable { onClick() },
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         shape = RoundedCornerShape(dimensions.cornerRadius),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+        colors = CardDefaults.cardColors(containerColor = completionTint),
+        border = null
     ) {
         Row(
             modifier = Modifier.padding(dimensions.itemPadding),
@@ -379,17 +520,7 @@ fun CompletedMediaItem(media: DownloadedMedia, settings: OmniPreferences, onClic
                     }
                 )
 
-                if (media.timestamp > System.currentTimeMillis() - 60000) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(4.dp)
-                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text("NEW", fontSize = 8.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                }
+
             }
             Spacer(Modifier.width(if (isCompact) 8.dp else 12.dp))
             Column(Modifier.weight(1f)) {
@@ -401,7 +532,7 @@ fun CompletedMediaItem(media: DownloadedMedia, settings: OmniPreferences, onClic
                     fontSize = (if (isCompact) 13.sp else 14.sp) * dimensions.titleSize
                 )
                 Text(
-                    if (media.isAudio) "Audio" else "Video",
+                    media.author.takeUnless { it.isBlank() || it.equals("Unknown", true) } ?: media.format,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.Gray,
                     fontSize = (if (isCompact) 11.sp else 12.sp) * dimensions.titleSize
@@ -420,9 +551,9 @@ fun CompletedMediaItem(media: DownloadedMedia, settings: OmniPreferences, onClic
             Box {
                 IconButton(onClick = { showMenu = true }, modifier = Modifier.size(dimensions.iconSize * 1.5f)) {
                     Icon(
-                        Icons.Rounded.CheckCircle,
+                        Icons.Rounded.MoreHoriz,
                         contentDescription = "Options",
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(dimensions.iconSize)
                     )
                 }

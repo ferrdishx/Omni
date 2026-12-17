@@ -67,6 +67,8 @@ fun PlaylistDownloadSheet(
 
     LaunchedEffect(url) {
         isLoading = true
+        selectedItems = emptySet()
+        playlistInfo = null
         playlistInfo = YtDlpManager.fetchPlaylistInfo(url, context)
         playlistInfo?.let {
             selectedItems = it.entries.indices.toSet()
@@ -281,7 +283,7 @@ fun PlaylistDownloadSheet(
                     onClick = {
                         val batchId = UUID.randomUUID().toString()
                         selectedItems.sorted().forEach { index ->
-                            val item = playlistInfo!!.entries[index]
+                            val item = playlistInfo?.entries?.getOrNull(index) ?: return@forEach
                             vm.enqueue(DownloadItem(
                                 url = item.url,
                                 title = item.title,
@@ -296,7 +298,7 @@ fun PlaylistDownloadSheet(
                         }
                         onDismiss()
                     },
-                    enabled = selectedItems.isNotEmpty(),
+                    enabled = !isLoading && playlistInfo != null && selectedItems.isNotEmpty(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 16.dp),

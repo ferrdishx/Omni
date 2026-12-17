@@ -15,7 +15,6 @@ release/
 .gradle/
 build/
 **/build/
-gradle-wrapper.jar
 
 # Local config (contains your SDK path — never commit this)
 local.properties
@@ -52,6 +51,7 @@ proguard/
 google-services.json
 
 # Kotlin
+.kotlin/
 *.kotlin_module
 
 # OS

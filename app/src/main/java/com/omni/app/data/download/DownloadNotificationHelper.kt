@@ -3,17 +3,8 @@ package com.omni.app.data.download
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import coil.ImageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import com.omni.app.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 class DownloadNotificationHelper(private val context: Context) {
 
@@ -40,9 +31,7 @@ class DownloadNotificationHelper(private val context: Context) {
         }
     }
 
-    private val iconCache = mutableMapOf<String, Bitmap>()
-
-    fun showProgressNotification(id: String, title: String, progress: Int, speed: String, thumbnailUrl: String? = null) {
+    fun showProgressNotification(id: String, title: String, progress: Int, speed: String) {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText("Downloading... $progress% ($speed)")
@@ -51,40 +40,10 @@ class DownloadNotificationHelper(private val context: Context) {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
 
-        val cachedBitmap = iconCache[id]
-        if (cachedBitmap != null) {
-            builder.setLargeIcon(cachedBitmap)
-            notificationManager.notify(id.hashCode(), builder.build())
-        } else if (thumbnailUrl != null) {
-            CoroutineScope(Dispatchers.IO).launch {
-                val bitmap = fetchBitmap(thumbnailUrl)
-                if (bitmap != null) {
-                    iconCache[id] = bitmap
-                    builder.setLargeIcon(bitmap)
-                    notificationManager.notify(id.hashCode(), builder.build())
-                }
-            }
-        }
-
-        notificationManager.notify(id.hashCode(), builder.build())
-    }
-
-    private suspend fun fetchBitmap(url: String): Bitmap? {
-        val loader = ImageLoader(context)
-        val request = ImageRequest.Builder(context)
-            .data(url)
-            .allowHardware(false)
-            .build()
-
-        val result = loader.execute(request)
-        return if (result is SuccessResult) {
-            (result.drawable as? BitmapDrawable)?.bitmap
-        } else null
+        notificationManager.notify(id, 0, builder.build())
     }
 
     fun showCompletedNotification(id: String, title: String) {
-        notificationManager.cancel(id.hashCode())
-
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText("Download completed")
@@ -95,18 +54,10 @@ class DownloadNotificationHelper(private val context: Context) {
             .setOngoing(false)
             .setAutoCancel(true)
 
-        val cachedBitmap = iconCache[id]
-        if (cachedBitmap != null) {
-            builder.setLargeIcon(cachedBitmap)
-        }
-
-        notificationManager.notify(id.hashCode(), builder.build())
-        iconCache.remove(id)
+        notificationManager.notify(id, 0, builder.build())
     }
 
     fun showFailedNotification(id: String, title: String, error: String?) {
-        notificationManager.cancel(id.hashCode())
-
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle("Failed: $title")
             .setContentText(error ?: "Unknown error occurred")
@@ -115,17 +66,10 @@ class DownloadNotificationHelper(private val context: Context) {
             .setOngoing(false)
             .setAutoCancel(true)
 
-        val cachedBitmap = iconCache[id]
-        if (cachedBitmap != null) {
-            builder.setLargeIcon(cachedBitmap)
-        }
-
-        notificationManager.notify(id.hashCode(), builder.build())
-        iconCache.remove(id)
+        notificationManager.notify(id, 0, builder.build())
     }
 
     fun cancelNotification(id: String) {
-        notificationManager.cancel(id.hashCode())
-        iconCache.remove(id)
+        notificationManager.cancel(id, 0)
     }
 }

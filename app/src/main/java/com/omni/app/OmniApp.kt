@@ -10,5 +10,6 @@ class OmniApp : Application() {
     override fun onCreate() {
         super.onCreate()
         downloadRepository = DownloadRepository(this)
+        downloadRepository.ensureYtDlp()
     }
 }

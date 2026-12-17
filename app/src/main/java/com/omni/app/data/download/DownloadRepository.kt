@@ -4,9 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.media.MediaScannerConnection
-import android.os.Build
 import android.os.Environment
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.omni.app.data.prefs.UserPreferences
@@ -27,6 +26,14 @@ class DownloadRepository(private val context: Context) {
     val downloads: StateFlow<List<DownloadItem>> = _downloads.asStateFlow()
 
     val completedMedia = downloadDao.getAllMedia()
+    private val mutableLibraryRevision = MutableStateFlow(0)
+    val libraryRevision = mutableLibraryRevision.asStateFlow()
+
+    fun invalidateLibrary() { mutableLibraryRevision.update { it + 1 } }
+
+    suspend fun indexMedia(media: List<DownloadedMedia>) {
+        if (media.isNotEmpty()) downloadDao.insertAll(media)
+    }
 
     suspend fun insertMedia(media: DownloadedMedia) {
         downloadDao.insert(media)
@@ -34,6 +41,9 @@ class DownloadRepository(private val context: Context) {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val heightInPixels = Regex("""(\d+)p""", RegexOption.IGNORE_CASE)
+    private val queueLock = Any()
+    private val committingDownloads = mutableSetOf<String>()
     private val activeJobs = mutableMapOf<String, Job>()
 
     private val _ytdlpProgress = MutableStateFlow<Float?>(null)
@@ -41,8 +51,13 @@ class DownloadRepository(private val context: Context) {
 
     fun ensureYtDlp() {
         if (YtDlpManager.isReady) return
-        scope.launch {
+        scope.launch { initializeEngine() }
+    }
+
+    private suspend fun initializeEngine(): Boolean {
+        return try {
             YtDlpManager.initialize(context) { _ytdlpProgress.value = it }
+        } finally {
             _ytdlpProgress.value = null
         }
     }
@@ -53,249 +68,267 @@ class DownloadRepository(private val context: Context) {
             try {
                 targetFile.parentFile?.mkdirs()
 
-                val loader = ImageLoader(context)
                 val request = ImageRequest.Builder(context)
                     .data(url)
                     .allowHardware(false)
                     .build()
-                val result = loader.execute(request)
+                val result = context.imageLoader.execute(request)
                 if (result is SuccessResult) {
                     val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
                     if (bitmap != null) {
                         FileOutputStream(targetFile).use { out ->
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                            if (bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                                return@withContext targetFile.absolutePath
+                            }
                         }
-                        return@withContext targetFile.absolutePath
                     }
                 }
                 null
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 null
             }
         }
     }
 
     fun enqueue(item: DownloadItem) {
-        val list = _downloads.value.toMutableList()
-        if (list.any { it.id == item.id }) return
-
-        list.add(0, item)
-        _downloads.value = list
+        synchronized(queueLock) {
+            if (_downloads.value.any { it.id == item.id }) return
+            _downloads.update { listOf(item) + it }
+        }
         processQueue()
     }
 
     private fun processQueue() {
         scope.launch {
-            val prefs = userPreferences.preferences.first()
-            val maxConcurrent = prefs.concurrentDownloads
-
-            val currentActive = activeJobs.size
-            if (currentActive >= maxConcurrent) return@launch
-
-            val nextInQueue = _downloads.value
-                .filter { it.status == DownloadStatus.QUEUED }
-                .sortedBy { it.addedAt }
-                .take(maxConcurrent - currentActive)
-
-            nextInQueue.forEach { item ->
-                startDownload(item)
+            val maxConcurrent = userPreferences.preferences.first().concurrentDownloads.coerceIn(1, 5)
+            synchronized(queueLock) {
+                val freeSlots = (maxConcurrent - activeJobs.size).coerceAtLeast(0)
+                _downloads.value.asSequence()
+                    .filter { it.status == DownloadStatus.QUEUED && it.id !in activeJobs }
+                    .sortedBy { it.addedAt }
+                    .take(freeSlots)
+                    .forEach(::startDownload)
             }
         }
     }
 
     private fun update(id: String, transform: DownloadItem.() -> DownloadItem) {
-        _downloads.value = _downloads.value.map { if (it.id == id) it.transform() else it }
+        _downloads.update { items -> items.map { if (it.id == id) it.transform() else it } }
     }
 
+    // Called while queueLock is held so the slot is reserved before the job runs.
     private fun startDownload(item: DownloadItem) {
-        val job = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                var currentTitle = item.title
-                val prefs = userPreferences.preferences.first()
-
-                val baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val customPath = prefs.downloadPath.removePrefix("primary:").trim('/')
-                val omniDir = if (customPath.isEmpty() || customPath == "Downloads/Omni") {
-                    File(baseDir, "Omni")
-                } else {
-                    File(Environment.getExternalStorageDirectory(), customPath)
-                }
-
-                val videosDir = File(omniDir, "Videos").apply { if (!exists()) mkdirs() }
-                val musicsDir = File(omniDir, "Musics").apply { if (!exists()) mkdirs() }
-                val thumbAudioDir = File(omniDir, ".thumbaudio").apply { if (!exists()) mkdirs() }
-
-                val outputDir = if (item.type == DownloadType.VIDEO) videosDir else musicsDir
-
                 if (!YtDlpManager.isReady) {
-                    update(item.id) { copy(status = DownloadStatus.FETCHING_INFO) }
-                    val ok = YtDlpManager.initialize(context) { _ytdlpProgress.value = it }
-                    _ytdlpProgress.value = null
-                    if (!ok) {
-                        update(item.id) { copy(status = DownloadStatus.FAILED, errorMessage = "Engine failure") }
-                        notificationHelper.showFailedNotification(item.id, item.title, "Engine failure")
-                        return@launch
+                    updateActive(item.id) { copy(status = DownloadStatus.FETCHING_INFO) }
+                    check(initializeEngine()) { "Could not start the download engine" }
+                }
+
+                val prefs = userPreferences.preferences.first()
+                val omniDir = downloadDirectory(prefs.downloadPath)
+                val isAudio = item.type == DownloadType.AUDIO
+                val outputDir = File(omniDir, if (isAudio) "Musics" else "Videos")
+                check(outputDir.isDirectory || outputDir.mkdirs() || outputDir.isDirectory) {
+                    "Could not create the download folder"
+                }
+
+                updateActive(item.id) { copy(status = DownloadStatus.FETCHING_INFO, progress = 0f) }
+                var lastNotifiedPercent = -1
+                val onProgress: (Float, String, String) -> Unit = { progress, speed, eta ->
+                    synchronized(queueLock) {
+                        if (isActive && _downloads.value.any { it.id == item.id && it.status != DownloadStatus.CANCELLED }) {
+                            val status = if (progress >= 100f) DownloadStatus.CONVERTING else DownloadStatus.DOWNLOADING
+                            update(item.id) { copy(status = status, progress = progress, speed = speed, eta = eta) }
+                            val percent = progress.toInt()
+                            if (percent != lastNotifiedPercent) {
+                                notificationHelper.showProgressNotification(item.id, item.title, percent, speed)
+                                lastNotifiedPercent = percent
+                            }
+                        }
                     }
                 }
 
-                update(item.id) { copy(status = DownloadStatus.DOWNLOADING, progress = 0f) }
-
-                val result = when (item.type) {
-                    DownloadType.VIDEO -> {
-                        update(item.id) { copy(title = item.title, thumbnailUrl = item.thumbnailUrl) }
-
-                        val h = item.quality.filter { it.isDigit() }.toIntOrNull()
-
-                        YtDlpManager.downloadVideo(
-                            item         = item,
-                            outputDir    = outputDir,
-                            maxHeight    = h,
-                            context      = context,
-                            onTitle      = { title ->
-                                currentTitle = title
-                                update(item.id) { copy(title = title) }
-                            },
-                            onProgress   = { pct, spd, eta ->
-                                update(item.id) { copy(progress = pct, speed = spd, eta = eta) }
-                                notificationHelper.showProgressNotification(item.id, item.title, pct.toInt(), spd, item.thumbnailUrl)
-                            },
-                            onSuccess = { file ->
-                                scope.launch {
-                                    if (item.embedSubtitles) {
-                                        try {
-                                            val subDir = File(omniDir, ".subtitles").apply { if (!exists()) mkdirs() }
-                                            val fileNameNoExt = file.nameWithoutExtension
-
-                                            file.parentFile?.listFiles()?.forEach { f ->
-                                                if (f.name.startsWith(fileNameNoExt) && (f.extension == "srt" || f.extension == "vtt" || f.extension == "ass")) {
-                                                    val dest = File(subDir, f.name)
-                                                    f.renameTo(dest)
-                                                }
-                                            }
-                                        } catch (e: Exception) {
-                                        }
-                                    }
-
-                                    val media = DownloadedMedia(
-                                        id = item.id,
-                                        title = currentTitle,
-                                        filePath = file.absolutePath,
-                                        thumbnailUrl = file.absolutePath,
-                                        isAudio = false,
-                                        author = item.author,
-                                        format = item.format,
-                                        timestamp = System.currentTimeMillis()
-                                    )
-                                    insertMedia(media)
-                                    notificationHelper.showCompletedNotification(item.id, item.title)
-                                }
+                val onMetadata: (YtDlpManager.VideoInfo) -> Unit = { info ->
+                    synchronized(queueLock) {
+                        if (isActive) {
+                            update(item.id) {
+                                copy(
+                                    title = info.title ?: title,
+                                    author = info.uploader ?: author,
+                                    thumbnailUrl = info.thumbnailUrl ?: thumbnailUrl,
+                                    fileSize = info.estimatedBytes?.let { "≈ %.1f MB".format(java.util.Locale.US, it / (1024.0 * 1024)) } ?: fileSize
+                                )
                             }
-                        )
-                    }
-
-                    DownloadType.AUDIO -> {
-                        update(item.id) { copy(title = item.title, thumbnailUrl = item.thumbnailUrl) }
-
-                        YtDlpManager.downloadAudio(
-                            context        = context,
-                            item           = item,
-                            outputDir      = outputDir,
-                            onTitle        = { title ->
-                                if (currentTitle != title) {
-                                    currentTitle = title
-                                    update(item.id) { copy(title = title) }
-                                }
-                            },
-                            onProgress     = { pct, spd, eta ->
-                                update(item.id) {
-                                    val status = if (pct >= 100f) DownloadStatus.CONVERTING else DownloadStatus.DOWNLOADING
-                                    copy(progress = pct, speed = spd, eta = eta, status = status)
-                                }
-                                notificationHelper.showProgressNotification(item.id, item.title, pct.toInt(), spd, item.thumbnailUrl)
-                            },
-                            onSuccess = { file ->
-                                scope.launch {
-                                    thumbAudioDir.mkdirs()
-
-                                    val thumbFile = File(thumbAudioDir, "${file.nameWithoutExtension}.jpg")
-                                    val localThumbPath = downloadThumbnail(item.thumbnailUrl, thumbFile)
-
-                                    val media = DownloadedMedia(
-                                        id = item.id,
-                                        title = currentTitle,
-                                        filePath = file.absolutePath,
-                                        thumbnailUrl = localThumbPath ?: item.thumbnailUrl,
-                                        isAudio = true,
-                                        author = item.author,
-                                        format = item.format,
-                                        timestamp = System.currentTimeMillis()
-                                    )
-                                    insertMedia(media)
-                                    notificationHelper.showCompletedNotification(item.id, item.title)
-                                }
-                            }
-                        )
+                        }
                     }
                 }
-
-                if (result.isSuccess) {
-                    update(item.id) {
-                        copy(
-                            status   = DownloadStatus.COMPLETED,
-                            progress = 100f,
-                            speed    = "",
-                            eta      = "",
-                            outputPath = result.getOrNull()?.absolutePath
-                        )
+                val onStage: (DownloadStatus) -> Unit = { stage ->
+                    synchronized(queueLock) {
+                        if (isActive) updateActive(item.id) { copy(status = stage, speed = "", eta = "") }
                     }
+                }
+                val file = if (isAudio) {
+                    YtDlpManager.downloadAudio(item, outputDir, onProgress, onMetadata, onStage)
                 } else {
-                    val error = result.exceptionOrNull()?.message ?: "Unknown error"
-                    notificationHelper.showFailedNotification(item.id, item.title, error)
-                    update(item.id) { copy(status = DownloadStatus.FAILED, errorMessage = error) }
+                    val maxHeight = heightInPixels.find(item.quality)?.groupValues?.get(1)?.toIntOrNull()
+                    YtDlpManager.downloadVideo(item, outputDir, maxHeight, onProgress, onMetadata, onStage)
+                }.getOrThrow()
+
+                val resolvedItem = _downloads.value.firstOrNull { it.id == item.id } ?: item
+                val resolvedTitle = resolvedItem.title.takeUnless {
+                    it.isBlank() || it == "Downloading…" || it == "Fetching..."
+                } ?: file.nameWithoutExtension
+                val thumbnail = if (isAudio) {
+                    val thumbFile = File(omniDir, ".thumbaudio/${file.nameWithoutExtension}.jpg")
+                    downloadThumbnail(resolvedItem.thumbnailUrl, thumbFile) ?: resolvedItem.thumbnailUrl
+                } else {
+                    file.absolutePath
                 }
+
+                synchronized(queueLock) {
+                    ensureActive()
+                    committingDownloads.add(item.id)
+                    update(item.id) { copy(status = DownloadStatus.SAVING) }
+                }
+                if (!isAudio && item.embedSubtitles) moveSubtitles(file, omniDir)
+
+                val media = DownloadedMedia(
+                    id = item.id,
+                    title = resolvedTitle,
+                    filePath = file.absolutePath,
+                    thumbnailUrl = thumbnail,
+                    isAudio = isAudio,
+                    author = resolvedItem.author,
+                    format = file.extension.ifBlank { item.format },
+                    timestamp = System.currentTimeMillis()
+                )
+                insertMedia(media)
+                update(item.id) {
+                    copy(
+                        status = DownloadStatus.COMPLETED,
+                        progress = 100f,
+                        speed = "",
+                        eta = "",
+                        outputPath = file.absolutePath
+                    )
+                }
+                notificationHelper.showCompletedNotification(item.id, media.title)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                notificationHelper.showFailedNotification(item.id, item.title, e.message)
-                update(item.id) { copy(status = DownloadStatus.FAILED, errorMessage = e.message) }
-            } finally {
-                activeJobs.remove(item.id)
-                processQueue()
+                synchronized(queueLock) {
+                    if (isActive) {
+                        val details = e.message.orEmpty().trim()
+                        val rawMessage = details.lineSequence().filter { it.trimStart().startsWith("ERROR:") }
+                            .lastOrNull()?.trim() ?: details
+                        val message = when {
+                            details.contains("HTTP Error 403", true) -> "The site refused this download. Please try again in a moment."
+                            details.contains("HTTP Error 500", true) -> "The source server failed. Try another link or retry later."
+                            details.contains("DRM", true) -> "This source uses protected media and cannot be downloaded."
+                            details.contains("HTTP Error 429", true) -> "The site is limiting requests. Wait a little before retrying."
+                            details.contains("Requested format is not available", true) -> "No playable format was returned for this video. Please retry."
+                            details.contains("Unsupported URL", true) -> "This link is not supported by the download engine."
+                            details.contains("Sign in", true) || details.contains("LOGIN_REQUIRED", true) || details.contains("logged-in", true) || details.contains("login required", true) -> "This video requires sign-in. Try a publicly accessible video."
+                            details.contains("timed out", true) -> "The connection timed out. Check your network and try again."
+                            details.contains("No space left", true) -> "There is not enough free storage for this download."
+                            details.contains("Permission denied", true) -> "Storage access was denied. Check the download folder and app permissions."
+                            else -> rawMessage.ifBlank { "Download failed. Please try again." }
+                        }
+                        update(item.id) { copy(status = DownloadStatus.FAILED, errorMessage = message, errorDetails = details) }
+                        notificationHelper.showFailedNotification(item.id, item.title, message)
+                    }
+                }
             }
         }
         activeJobs[item.id] = job
+        job.invokeOnCompletion {
+            synchronized(queueLock) {
+                committingDownloads.remove(item.id)
+                activeJobs.remove(item.id)
+            }
+            processQueue()
+        }
+        job.start()
+    }
+
+    private fun updateActive(id: String, transform: DownloadItem.() -> DownloadItem) {
+        synchronized(queueLock) {
+            update(id) { if (status == DownloadStatus.CANCELLED) this else transform() }
+        }
+    }
+
+    private fun moveSubtitles(file: File, omniDir: File) {
+        val subtitleDir = File(omniDir, ".subtitles")
+        val subtitleExtensions = setOf("srt", "vtt", "ass")
+        file.parentFile?.listFiles()?.forEach { subtitle ->
+            if (subtitle.name.startsWith("${file.nameWithoutExtension}.") && subtitle.extension in subtitleExtensions) {
+                subtitleDir.mkdirs()
+                subtitle.renameTo(File(subtitleDir, subtitle.name))
+            }
+        }
     }
 
     fun cancel(id: String) {
-        activeJobs[id]?.cancel()
-        activeJobs.remove(id)
-        update(id) { copy(status = DownloadStatus.CANCELLED) }
+        synchronized(queueLock) {
+            val item = _downloads.value.firstOrNull { it.id == id } ?: return
+            if (id in committingDownloads || item.status == DownloadStatus.COMPLETED ||
+                item.status == DownloadStatus.FAILED || item.status == DownloadStatus.CANCELLED
+            ) return
+            update(id) { copy(status = DownloadStatus.CANCELLED, speed = "", eta = "") }
+            activeJobs[id]?.cancel()
+            notificationHelper.cancelNotification(id)
+        }
         processQueue()
     }
 
     fun retry(id: String) {
-        update(id) { copy(status = DownloadStatus.QUEUED, progress = 0f, errorMessage = null) }
+        synchronized(queueLock) {
+            if (_downloads.value.none {
+                    it.id == id && (it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELLED)
+                }
+            ) return
+            update(id) { copy(status = DownloadStatus.QUEUED, progress = 0f, speed = "", eta = "", errorMessage = null, errorDetails = null) }
+        }
         processQueue()
     }
 
     fun remove(id: String) {
-        cancel(id)
-        _downloads.value = _downloads.value.filter { it.id != id }
+        synchronized(queueLock) {
+            if (id in committingDownloads) return
+            cancel(id)
+            _downloads.update { items -> items.filter { it.id != id } }
+            notificationHelper.cancelNotification(id)
+        }
     }
 
     suspend fun deleteMedia(item: DownloadedMedia) {
         withContext(Dispatchers.IO) {
-            downloadDao.deleteById(item.id)
             val file = File(item.filePath)
-            if (file.exists()) file.delete()
+            check(if (item.filePath.startsWith("content://")) android.provider.DocumentsContract.deleteDocument(context.contentResolver, android.net.Uri.parse(item.filePath)) else !file.exists() || file.delete()) { "The file could not be deleted. Check storage permissions." }
+            downloadDao.deleteById(item.id)
+            database.favoriteDao().deleteById(item.id)
 
             item.thumbnailUrl?.let {
                 if (it.startsWith("/")) {
                     val thumbFile = File(it)
-                    if (thumbFile.exists()) thumbFile.delete()
+                    val generated = thumbFile.parentFile?.name in setOf(".thumbaudio", ".thumbnails", "artwork", "embeddedArtwork")
+                    if (generated && thumbFile.absolutePath != file.absolutePath && thumbFile.exists()) thumbFile.delete()
                 }
             }
 
             MediaScannerConnection.scanFile(context, arrayOf(item.filePath), null, null)
         }
+    }
+}
+
+internal fun downloadDirectory(path: String): File {
+    val customPath = path.removePrefix("primary:").trim('/')
+    return if (customPath.isEmpty() || customPath == "Downloads/Omni") {
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Omni")
+    } else {
+        File(Environment.getExternalStorageDirectory(), customPath)
     }
 }

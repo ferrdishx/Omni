@@ -2,6 +2,7 @@ package com.omni.app.ui.home
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -34,13 +36,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.ui.theme.*
 import androidx.compose.ui.text.font.FontFamily
 import com.omni.app.data.prefs.OmniPreferences
 import com.omni.app.data.prefs.UserPreferences
 import com.omni.app.data.ytdlp.YtDlpManager
 import com.omni.app.data.download.DownloadType
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.painterResource
 import com.omni.app.R
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,7 +88,9 @@ private fun detectPlatform(url: String): PlatformInfo? =
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
-    onSettingsClick: () -> Unit = {}
+    onSettingsClick: () -> Unit = {},
+    playerViewModel: com.omni.app.ui.player.OmniPlayerViewModel,
+    onOpenPlayer: () -> Unit = {}
 ) {
     var urlText by remember { mutableStateOf("") }
     var showOptions by remember { mutableStateOf(false) }
@@ -89,15 +98,35 @@ fun HomeScreen(
     var isSearchFocused by remember { mutableStateOf(false) }
 
     val searchViewModel: SearchViewModel = viewModel()
-    val searchResults by searchViewModel.searchResults.collectAsState()
-    val isSearching by searchViewModel.isSearching.collectAsState()
+    val searchResults by searchViewModel.searchResults.collectAsStateWithLifecycle()
+    val isSearching by searchViewModel.isSearching.collectAsStateWithLifecycle()
+    val recentSearches by searchViewModel.history.collectAsStateWithLifecycle()
+    val searchError by searchViewModel.error.collectAsStateWithLifecycle()
 
     val isUrl = remember(urlText) {
-        urlText.startsWith("http://") || urlText.startsWith("https://") ||
+        com.omni.app.data.ytdlp.MediaLinks.extract(urlText) != null ||
                 PLATFORMS.any { urlText.contains(it.urlFragment, ignoreCase = true) }
     }
     val isPlaylist = remember(urlText) {
         urlText.contains("playlist?list=") || urlText.contains("&list=")
+    }
+    val resultsListState = rememberLazyListState()
+    val galleryListState = rememberLazyListState()
+    val preferences = com.omni.app.ui.theme.LocalOmniPreferences.current
+    BindNavigationScroll(
+        when {
+            searchResults.isNotEmpty() && !isUrl -> resultsListState
+            preferences.appleMusicMode && !isSearching && urlText.isBlank() -> galleryListState
+            else -> null
+        },
+    )
+    val incomingMedia by com.omni.app.data.ytdlp.SharedMediaLinks.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(incomingMedia) {
+        incomingMedia?.let { shared ->
+            activeSheet=null;urlText=shared;showOptions=true;searchViewModel.clearResults()
+            kotlinx.coroutines.delay(500)
+            if(com.omni.app.data.ytdlp.SharedMediaLinks.pending.value==shared) com.omni.app.data.ytdlp.SharedMediaLinks.pending.value=null
+        }
     }
     val detectedPlatform = remember(urlText) { if (urlText.isNotBlank()) detectPlatform(urlText) else null }
 
@@ -105,7 +134,7 @@ fun HomeScreen(
     val focusManager = LocalFocusManager.current
     val context      = LocalContext.current
     val prefs        = remember { UserPreferences(context) }
-    val settings     by prefs.preferences.collectAsState(initial = OmniPreferences())
+    val settings = LocalOmniPreferences.current
     val isLowPerf    = settings.lowPerfMode
     val dimensions   = LocalOmniDimensions.current
     val scope        = rememberCoroutineScope()
@@ -149,34 +178,33 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val infiniteTransition = rememberInfiniteTransition(label = "betaAnim")
-                val badgeAlpha by infiniteTransition.animateFloat(
-                    initialValue = 0.5f, targetValue = 1f,
-                    animationSpec = infiniteRepeatable(animation = tween(1500, easing = LinearOutSlowInEasing), repeatMode = RepeatMode.Reverse), label = "badgeAlpha"
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Omni", style = MaterialTheme.typography.headlineMedium.copy(fontSize = MaterialTheme.typography.headlineMedium.fontSize * dimensions.titleSize, fontWeight = FontWeight.Black), color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(6.dp))
-                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = badgeAlpha), shape = RoundedCornerShape(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        Text("BETA", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                    }
-                }
+                Text("Home", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 IconButton(onClick = onSettingsClick) { Icon(Icons.Rounded.Settings, "Settings") }
             }
 
+            val searchRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(lifecycle, searchRequester) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    HomeSearchFocus.pending.collect { pending ->
+                        if (pending && searchRequester.requestFocus()) {
+                            HomeSearchFocus.pending.value = false
+                        }
+                    }
+                }
+            }
             OutlinedTextField(
                 value = urlText,
                 onValueChange = { newValue ->
                     urlText = newValue
-                    val looksLikeUrl = newValue.startsWith("http") || PLATFORMS.any { newValue.contains(it.urlFragment, ignoreCase = true) }
+                    val looksLikeUrl = com.omni.app.data.ytdlp.MediaLinks.extract(newValue) != null || PLATFORMS.any { newValue.contains(it.urlFragment, ignoreCase = true) }
                     when {
                         newValue.isBlank() -> { showOptions = false; searchViewModel.clearResults() }
                         looksLikeUrl       -> { searchViewModel.clearResults(); showOptions = true }
                         else               -> { showOptions = false; searchViewModel.search(newValue) }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.gridSpacing * 1.5f).graphicsLayer(scaleX = searchScale, scaleY = searchScale).onFocusChanged { isSearchFocused = it.isFocused },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.gridSpacing * 1.5f).graphicsLayer(scaleX = searchScale, scaleY = searchScale).focusRequester(searchRequester).onFocusChanged { isSearchFocused = it.isFocused },
                 placeholder = { Text("Search or paste link…") },
                 leadingIcon = {
                     Crossfade(
@@ -223,6 +251,34 @@ fun HomeScreen(
 
             Spacer(Modifier.height(10.dp))
 
+            if (!isUrl && recentSearches.isNotEmpty() && searchResults.isEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Recent searches", style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = { searchViewModel.clearHistory() }) { Text("Clear") }
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(recentSearches.filter { urlText.isBlank() || it.contains(urlText, ignoreCase = true) }) { term ->
+                        SuggestionChip(
+                            onClick = { urlText = term; showOptions = false; searchViewModel.search(term); focusManager.clearFocus() },
+                            label = { Text(term, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+            searchError?.let { error ->
+                Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { searchViewModel.search(urlText) }) { Text("Retry") }
+                }
+            }
+
             AnimatedVisibility(visible = !isUrl && searchResults.isEmpty() && !isSearching, enter = slideInVertically { -it / 2 } + fadeIn(), exit  = slideOutVertically { -it / 2 } + fadeOut()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = dimensions.gridSpacing * 1.5f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(PLATFORMS) { platform ->
@@ -250,14 +306,23 @@ fun HomeScreen(
                     when {
                         searching && results.isEmpty() -> { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeCap = androidx.compose.ui.graphics.StrokeCap.Round) } }
                         results.isNotEmpty() && !url -> {
-                            LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
+                            LazyColumn(
+                                state = resultsListState,
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(top = 12.dp, bottom = 176.dp),
+                            ) {
                                 items(results, key = { it.id }) { result ->
                                     SearchListItem(
                                         result = result,
-                                        onClick = { urlText = result.url; showOptions = true; focusManager.clearFocus() }
+                                        onClick = { urlText = result.url; showOptions = true; focusManager.clearFocus() },
                                     )
                                 }
                             }
+                        }
+                        settings.appleMusicMode && !url && urlText.isBlank() -> {
+                            val media by remember(playerViewModel) {playerViewModel.getLibraryMedia()}.collectAsStateWithLifecycle(emptyList())
+                            MusicHomeGallery(media, galleryListState) { track -> playerViewModel.playAllMedia(listOf(track),0);onOpenPlayer() }
                         }
                         else -> {
                                 Column(
@@ -443,7 +508,7 @@ fun HomeScreen(
     when (val sheet = activeSheet) {
         is HomeSheet.Format -> {
             DownloadFormatSheet(
-                url = urlText,
+                url = com.omni.app.data.ytdlp.MediaLinks.extract(urlText) ?: urlText,
                 type = if (sheet.type == DownloadType.AUDIO) "audio" else "video",
                 settings = settings,
                 onViewPlaylist = if (isPlaylist) { { activeSheet = HomeSheet.Playlist(sheet.type) } } else null,
@@ -452,7 +517,7 @@ fun HomeScreen(
         }
         is HomeSheet.Playlist -> {
             PlaylistDownloadSheet(
-                url = urlText,
+                url = com.omni.app.data.ytdlp.MediaLinks.extract(urlText) ?: urlText,
                 settings = settings,
                 initialType = sheet.type,
                 onDismiss = { activeSheet = null }
@@ -560,4 +625,9 @@ fun PasteButton(
     ) {
         Icon(Icons.Rounded.ContentPaste, null, modifier = Modifier.size(dimensions.iconSize * 0.75f)); Spacer(Modifier.width(8.dp)); Text("Paste link")
     }
+}
+
+internal object HomeSearchFocus {
+    val pending = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun request() { pending.value = true }
 }

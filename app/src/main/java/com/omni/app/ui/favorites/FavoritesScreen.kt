@@ -2,6 +2,7 @@ package com.omni.app.ui.favorites
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.SubcomposeAsyncImage
 import coil.decode.VideoFrameDecoder
 import coil.request.ImageRequest
+import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.data.download.DownloadEntity
 import com.omni.app.data.favorites.FavoriteItem
 import com.omni.app.data.favorites.FavoriteViewModel
@@ -61,6 +63,7 @@ fun FavoritesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = {
                     if (searchActive) {
                         OutlinedTextField(
@@ -174,20 +177,15 @@ fun FavoritesScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(modifier = Modifier.size(80.dp), shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.FavoriteBorder, null, modifier = Modifier.size(40.dp),
-                                tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
+                    Icon(Icons.Rounded.FavoriteBorder, null, Modifier.size(46.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(20.dp))
                     Text(if (state.query.isNotBlank()) "No results for \"${state.query}\""
                     else "No favorites yet",
                         style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = if (state.query.isNotBlank()) "Try a different search"
-                        else "Tap ♡ on any item in your Library\nto save it here",
+                        else "Favorite a song or video to find it here.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -196,7 +194,10 @@ fun FavoritesScreen(
                 }
             }
         } else {
+            val gridState = rememberLazyGridState()
+            BindNavigationScroll(gridState)
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(160.dp),
                 modifier = Modifier.fillMaxSize().padding(
                     top = if (hasFilter) 0.dp else padding.calculateTopPadding()
@@ -282,6 +283,7 @@ fun FavoriteCard(item: FavoriteItem, settings: OmniPreferences, onClick: () -> U
                         thumbFile?.exists() == true -> thumbFile
                         extraThumb?.exists() == true -> extraThumb
                         item.thumbnailUrl?.startsWith("http") == true -> item.thumbnailUrl
+                        item.filePath.startsWith("content://") -> android.net.Uri.parse(item.filePath)
                         !item.isAudio -> File(item.filePath)
                         else -> File(item.filePath) // Try to extract from audio metadata
                     })

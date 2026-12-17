@@ -42,8 +42,8 @@ fun DownloadFormatSheet(
     val scope   = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var videoInfo  by remember { mutableStateOf<YtDlpManager.VideoInfo?>(null) }
-    var fetchState by remember { mutableStateOf("idle") }
+    var videoInfo  by remember(url) { mutableStateOf<YtDlpManager.VideoInfo?>(null) }
+    var fetchState by remember(url, type) { mutableStateOf("idle") }
 
     var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -122,11 +122,17 @@ fun DownloadFormatSheet(
         }
     }
 
-    LaunchedEffect(url) {
+    LaunchedEffect(url, type) {
         fetchState = "loading"
-        val info = YtDlpManager.fetchVideoInfoWithFormats(url, context)
-        videoInfo = info
-        fetchState = if (info != null) "done" else "error"
+        val preview = YtDlpManager.fetchMediaPreview(url, context)
+        videoInfo = preview
+        if (type == "audio") {
+            fetchState = if (preview != null) "done" else "error"
+        } else {
+            val info = YtDlpManager.fetchVideoInfoWithFormats(url, context)
+            videoInfo = info ?: preview
+            fetchState = if (info != null) "done" else "error"
+        }
     }
 
     LaunchedEffect(processedFormats, selectedMode) {
@@ -160,14 +166,17 @@ fun DownloadFormatSheet(
                         if (type == "video") "Video Options" else "Audio Options",
                         style = MaterialTheme.typography.titleLarge
                     )
-                    if (videoInfo?.title != null) {
-                        Text(
-                            videoInfo!!.title!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        videoInfo?.title ?: if (fetchState == "loading" || fetchState == "idle") {
+                            "Loading title…"
+                        } else {
+                            "Title unavailable · You can still download"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -198,7 +207,7 @@ fun DownloadFormatSheet(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text("Fetching video info…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (type == "audio") "Loading audio details…" else "Fetching video info…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -275,8 +284,8 @@ fun DownloadFormatSheet(
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
-                    if (fetchState == "done" && videoInfo != null) {
-                        val selectedFormatObj = processedFormats.find { it.label == selectedQuality }
+                    run {
+                        val selectedFormatObj = if (type == "video") processedFormats.find { it.label == selectedQuality } else null
                         val item = DownloadItem(
                             url            = url,
                             title          = videoInfo?.title ?: "Downloading…",
@@ -313,7 +322,7 @@ fun DownloadFormatSheet(
                         onDismiss()
                     }
                 },
-                enabled = fetchState == "done",
+                enabled = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 shape = RoundedCornerShape(16.dp),
                 contentPadding = PaddingValues(16.dp)
