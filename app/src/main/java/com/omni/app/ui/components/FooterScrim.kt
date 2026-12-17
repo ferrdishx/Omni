@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 @Composable
-internal fun FooterScrim(tint: Color, opacity: Float, modifier: Modifier = Modifier) {
+internal fun FooterScrim(tint: Color, opacity: () -> Float, modifier: Modifier = Modifier) {
     val gradient = remember(tint) {
         Brush.verticalGradient(
             0f to tint.copy(alpha = 0f),
@@ -20,7 +20,7 @@ internal fun FooterScrim(tint: Color, opacity: Float, modifier: Modifier = Modif
     }
     Box(
         modifier.fillMaxWidth().drawWithCache {
-            onDrawBehind { drawRect(gradient, alpha = opacity.coerceIn(0f, 1f)) }
+            onDrawBehind { drawRect(gradient, alpha = opacity().coerceIn(0f, 1f)) }
         },
     )
 }

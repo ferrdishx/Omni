@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -47,10 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
-import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,7 +72,6 @@ import com.omni.app.ui.theme.OmniTheme
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -196,7 +193,12 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val miniGapPx = with(density) { 8.dp.toPx() }
         val collapsedTopPx =
             (screenHeightPx - navigationHeightPx - miniPlayerHeightPx - miniGapPx).coerceAtLeast(1f)
-        val progress = (if (isDragging) dragExpansion else sheetExpansion.value).coerceIn(0f, 1f)
+        val progress = remember {
+            derivedStateOf { (if (isDragging) dragExpansion else sheetExpansion.value).coerceIn(0f, 1f) }
+        }
+        val showPlayerScrim by remember { derivedStateOf { progress.value > .01f } }
+        val interceptPlayerBack by remember { derivedStateOf { progress.value > 0f } }
+        val showSnackbarOverPlayer by remember { derivedStateOf { progress.value > .5f } }
         val showSheet = hasMedia && !hideBottomArea && !isInPipMode
         val showNavBar = !hideBottomArea && !isInPipMode
         val useGlassNavigation = showNavBar && settings.glassNavigation && !reduceMotion
@@ -377,14 +379,14 @@ fun OmniApp(isInPipMode: Boolean = false) {
                     tint = backdropBackground,
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .height(if (showSheet) 166.dp else 100.dp),
-                    opacity = 1f - progress,
+                    opacity = { 1f - progress.value },
                 )
             }
 
-            if (showSheet && progress > 0.01f) {
+            if (showSheet && showPlayerScrim) {
                 Box(
                     Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.22f * progress))
+                        .drawBehind { drawRect(Color.Black, alpha = .22f * progress.value) }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -399,8 +401,8 @@ fun OmniApp(isInPipMode: Boolean = false) {
                         .fillMaxWidth()
                         .onSizeChanged { navigationHeightPx = it.height.toFloat() }
                         .graphicsLayer {
-                            translationY = navigationHeightPx * progress
-                            alpha = (1f - progress * 1.6f).coerceIn(0f, 1f)
+                            translationY = navigationHeightPx * progress.value
+                            alpha = (1f - progress.value * 1.6f).coerceIn(0f, 1f)
                         }
                         .navigationBarsPadding()
                 ) {
@@ -428,26 +430,17 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 }
             }
 
-            BackHandler(enabled = showSheet && progress > 0f) { collapse() }
+            BackHandler(enabled = showSheet && interceptPlayerBack) { collapse() }
             if (showSheet) {
                 PlayerSheet(
                     progress = progress,
                     dragging = isDragging,
-                    expandedHeight = screenHeightDp,
+                    collapsedTopPx = collapsedTopPx,
                     playerViewModel = playerViewModel,
                     onExpand = { expand() },
                     onCollapse = { collapse() },
                     dragModifier = sheetDragModifier,
-                    modifier =
-                        Modifier.offset {
-                                IntOffset(0, (collapsedTopPx * (1f - progress)).roundToInt())
-                            }
-                            .padding(horizontal = lerp(16.dp, 0.dp, progress))
-                            .graphicsLayer {
-                                alpha = sheetEntrance.value
-                                translationY =
-                                    (1f - sheetEntrance.value) * with(density) { 20.dp.toPx() }
-                            },
+                    entrance = sheetEntrance.asState(),
                 )
             }
             if (!isInPipMode) {
@@ -460,7 +453,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                                 start = 12.dp,
                                 end = 12.dp,
                                 bottom =
-                                    if (showSheet && progress > 0.5f) 12.dp
+                                    if (showSheet && showSnackbarOverPlayer) 12.dp
                                     else if (showSheet) MINI_PLAYER_HEIGHT + NAV_BAR_HEIGHT + 16.dp
                                     else if (showNavBar) NAV_BAR_HEIGHT + 12.dp else 12.dp,
                             ),
@@ -500,203 +493,202 @@ fun OmniApp(isInPipMode: Boolean = false) {
 @OptIn(UnstableApi::class)
 @Composable
 private fun PlayerSheet(
-    progress: Float,
+    progress: State<Float>,
     dragging: Boolean,
-    expandedHeight: Dp,
+    collapsedTopPx: Float,
     playerViewModel: OmniPlayerViewModel,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
     dragModifier: Modifier,
-    modifier: Modifier = Modifier,
+    entrance: State<Float>,
 ) {
-    val cornerRadius = lerp(MINI_CORNER, 0.dp, progress)
-    val cardHeight = lerp(MINI_PLAYER_HEIGHT, expandedHeight, progress)
-    val elevation = lerp(6.dp, 0.dp, progress)
-
-    val miniAlpha = (1f - progress / 0.28f).coerceIn(0f, 1f)
-    val fullAlpha = ((progress - 0.08f) / 0.72f).coerceIn(0f, 1f)
+    val showFull by remember(progress) { derivedStateOf { progress.value > .04f } }
+    val showMini by remember(progress) { derivedStateOf { progress.value < .28f } }
     val settings = LocalOmniPreferences.current
     val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
-
     val currentMedia by playerViewModel.currentMediaItem.collectAsStateWithLifecycle()
     val isPlaying by playerViewModel.isPlaying.collectAsStateWithLifecycle()
     val position by playerViewModel.currentPosition.collectAsStateWithLifecycle()
     val duration by playerViewModel.duration.collectAsStateWithLifecycle()
 
-    val compactSurface = settings.appleMusicMode && progress < .02f
-    Surface(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(cardHeight),
-        shape = RoundedCornerShape(cornerRadius),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (compactSurface) .90f else 1f),
-        border = if (compactSurface) {
-            androidx.compose.foundation.BorderStroke(
-                1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+    // Both panels keep their endpoint dimensions. The drag updates layer position and opacity only.
+    if (showFull || dragging) {
+        Surface(
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                translationY = collapsedTopPx * (1f - progress.value)
+                alpha = if (reduceMotion) {
+                    if (progress.value <= .08f) 0f else 1f
+                } else {
+                    ((progress.value - .04f) / .20f).coerceIn(0f, 1f)
+                }
+            },
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            com.omni.app.ui.player.OmniPlayerScreen(
+                viewModel = playerViewModel,
+                onNavigateBack = onCollapse,
+                dragModifier = dragModifier,
             )
-        } else null,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = elevation,
-        shadowElevation = elevation,
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            if (fullAlpha > 0f || dragging) {
-                Box(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .wrapContentHeight(Alignment.Top, unbounded = true)
-                            .height(expandedHeight)
-                            .graphicsLayer { alpha = fullAlpha }
-                ) {
-                    com.omni.app.ui.player.OmniPlayerScreen(
-                        viewModel = playerViewModel,
-                        onNavigateBack = onCollapse,
-                        dragModifier = dragModifier,
+        }
+    }
+
+    if (showMini || dragging) {
+        val compactSurface = settings.appleMusicMode
+        Surface(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(MINI_PLAYER_HEIGHT)
+                .graphicsLayer {
+                    translationY = collapsedTopPx * (1f - progress.value) +
+                        (1f - entrance.value) * 20.dp.toPx()
+                    alpha = (1f - progress.value / .28f).coerceIn(0f, 1f) * entrance.value
+                },
+            shape = RoundedCornerShape(MINI_CORNER),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (compactSurface) .90f else 1f),
+            border = if (compactSurface) {
+                androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+                )
+            } else null,
+            tonalElevation = 6.dp,
+            shadowElevation = 6.dp,
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .then(dragModifier)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = showMini && !dragging,
+                        onClick = onExpand,
+                    )
+            ) {
+                if (duration > 0 && !settings.appleMusicMode) {
+                    LinearProgressIndicator(
+                        progress = {
+                            (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+                        },
+                        modifier =
+                            Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopStart),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Transparent,
                     )
                 }
-            }
 
-            if (miniAlpha > 0f || dragging) {
-                Box(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .height(MINI_PLAYER_HEIGHT)
-                            .then(dragModifier)
-                            .graphicsLayer { alpha = miniAlpha }
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onExpand,
-                            )
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (duration > 0 && !settings.appleMusicMode) {
-                        LinearProgressIndicator(
-                            progress = {
-                                (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-                            },
+                    val artSize = 48.dp
+                    Crossfade(
+                        targetState = currentMedia?.mediaMetadata?.artworkUri,
+                        animationSpec = tween(if (reduceMotion) 0 else 220),
+                        label = "miniArtwork",
+                    ) { artwork ->
+                        AsyncImage(
+                            model = artwork,
+                            contentDescription = null,
                             modifier =
-                                Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopStart),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = Color.Transparent,
+                                Modifier.size(artSize)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ),
+                            contentScale = ContentScale.Crop,
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val artSize = lerp(48.dp, 56.dp, progress)
-                        Crossfade(
-                            targetState = currentMedia?.mediaMetadata?.artworkUri,
-                            animationSpec = tween(if (reduceMotion) 0 else 220),
-                            label = "miniArtwork",
-                        ) { artwork ->
-                            AsyncImage(
-                                model = artwork,
-                                contentDescription = null,
-                                modifier =
-                                    Modifier.size(artSize)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceContainerHighest
-                                        ),
-                                contentScale = ContentScale.Crop,
-                            )
-                        }
+                    Spacer(Modifier.width(12.dp))
 
-                        Spacer(Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = currentMedia?.mediaMetadata?.title?.toString() ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val rawArtist = currentMedia?.mediaMetadata?.artist?.toString()
-                            val artist =
-                                when {
-                                    rawArtist.isNullOrBlank() ||
-                                        rawArtist == "Audio" ||
-                                        rawArtist == "Video" ->
-                                        if (
-                                            currentMedia?.mediaMetadata?.mediaType ==
-                                                MediaMetadata.MEDIA_TYPE_VIDEO
-                                        )
-                                            "Video"
-                                        else "Audio"
-                                    else -> rawArtist
-                                }
-                            Text(
-                                text = artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        if (!settings.appleMusicMode)
-                            IconButton(onClick = { playerViewModel.playPrevious() }) {
-                                Icon(
-                                    Icons.Rounded.SkipPrevious,
-                                    "Previous track",
-                                    modifier = Modifier.size(26.dp),
-                                )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentMedia?.mediaMetadata?.title?.toString() ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val rawArtist = currentMedia?.mediaMetadata?.artist?.toString()
+                        val artist =
+                            when {
+                                rawArtist.isNullOrBlank() ||
+                                    rawArtist == "Audio" ||
+                                    rawArtist == "Video" ->
+                                    if (
+                                        currentMedia?.mediaMetadata?.mediaType ==
+                                            MediaMetadata.MEDIA_TYPE_VIDEO
+                                    )
+                                        "Video"
+                                    else "Audio"
+                                else -> rawArtist
                             }
+                        Text(
+                            text = artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
 
-                        val playInteraction = remember { MutableInteractionSource() }
-                        val playPressed by playInteraction.collectIsPressedAsState()
-                        val playScale by
-                            animateFloatAsState(
-                                targetValue = if (playPressed && !reduceMotion) 0.92f else 1f,
-                                animationSpec =
-                                    if (reduceMotion) snap()
-                                    else spring(dampingRatio = 1f, stiffness = 600f),
-                                label = "miniPlayPress",
-                            )
-                        FilledTonalIconButton(
-                            onClick = { playerViewModel.playPause() },
-                            interactionSource = playInteraction,
-                            colors =
-                                IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor =
-                                        if (settings.appleMusicMode) Color.Transparent
-                                        else MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor =
-                                        if (settings.appleMusicMode)
-                                            MaterialTheme.colorScheme.onSurface
-                                        else MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                            modifier =
-                                Modifier.size(44.dp).graphicsLayer {
-                                    scaleX = playScale
-                                    scaleY = playScale
-                                },
-                        ) {
-                            Crossfade(
-                                targetState = isPlaying,
-                                animationSpec = tween(if (reduceMotion) 0 else 140),
-                                label = "miniPlayback",
-                            ) { playing ->
-                                Icon(
-                                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (playing) "Pause" else "Play",
-                                    modifier = Modifier.size(36.dp),
-                                )
-                            }
-                        }
-
-                        IconButton(onClick = { playerViewModel.playNext() }, modifier = Modifier.size(44.dp)) {
+                    if (!settings.appleMusicMode)
+                        IconButton(onClick = { playerViewModel.playPrevious() }) {
                             Icon(
-                                if (settings.appleMusicMode) Icons.Rounded.FastForward
-                                else Icons.Rounded.SkipNext,
-                                "Next track",
-                                modifier = Modifier.size(34.dp),
+                                Icons.Rounded.SkipPrevious,
+                                "Previous track",
+                                modifier = Modifier.size(26.dp),
                             )
                         }
+
+                    val playInteraction = remember { MutableInteractionSource() }
+                    val playPressed by playInteraction.collectIsPressedAsState()
+                    val playScale by
+                        animateFloatAsState(
+                            targetValue = if (playPressed && !reduceMotion) 0.92f else 1f,
+                            animationSpec =
+                                if (reduceMotion) snap()
+                                else spring(dampingRatio = 1f, stiffness = 600f),
+                            label = "miniPlayPress",
+                        )
+                    FilledTonalIconButton(
+                        onClick = { playerViewModel.playPause() },
+                        interactionSource = playInteraction,
+                        colors =
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor =
+                                    if (settings.appleMusicMode) Color.Transparent
+                                    else MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor =
+                                    if (settings.appleMusicMode)
+                                        MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                        modifier =
+                            Modifier.size(44.dp).graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            },
+                    ) {
+                        Crossfade(
+                            targetState = isPlaying,
+                            animationSpec = tween(if (reduceMotion) 0 else 140),
+                            label = "miniPlayback",
+                        ) { playing ->
+                            Icon(
+                                if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (playing) "Pause" else "Play",
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = { playerViewModel.playNext() }, modifier = Modifier.size(44.dp)) {
+                        Icon(
+                            if (settings.appleMusicMode) Icons.Rounded.FastForward
+                            else Icons.Rounded.SkipNext,
+                            "Next track",
+                            modifier = Modifier.size(34.dp),
+                        )
                     }
                 }
             }
