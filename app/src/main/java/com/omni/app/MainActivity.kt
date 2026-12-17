@@ -17,6 +17,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
@@ -59,13 +60,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.omni.app.data.download.DownloadStatus
 import com.omni.app.data.download.DownloadType
 import com.omni.app.data.download.DownloadedMedia
@@ -176,10 +170,6 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val scope = rememberCoroutineScope()
 
         val backdropBackground = MaterialTheme.colorScheme.background
-        val contentBackdrop = rememberLayerBackdrop {
-            drawRect(backdropBackground)
-            drawContent()
-        }
         val playerViewModel: OmniPlayerViewModel = viewModel()
         val currentMedia by playerViewModel.currentMediaItem.collectAsStateWithLifecycle()
         val isPlaying by playerViewModel.isPlaying.collectAsStateWithLifecycle()
@@ -324,11 +314,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                modifier = Modifier.fillMaxSize().then(
-                    if ((showNavBar && !settings.lowPerfMode) || (showSheet && !reduceMotion))
-                        Modifier.layerBackdrop(contentBackdrop)
-                    else Modifier
-                ),
+                modifier = Modifier.fillMaxSize(),
                 bottomBar = {
                     val bottomPad =
                         when {
@@ -387,13 +373,11 @@ fun OmniApp(isInPipMode: Boolean = false) {
             }
 
             if (showNavBar) {
-                com.omni.app.ui.components.FooterBlur(
-                    backdrop = contentBackdrop,
+                com.omni.app.ui.components.FooterScrim(
                     tint = backdropBackground,
-                    enabled = !settings.lowPerfMode,
                     modifier = Modifier.align(Alignment.BottomCenter)
-                        .height(if (showSheet) 166.dp else 100.dp)
-                        .graphicsLayer { alpha = 1f - progress },
+                        .height(if (showSheet) 166.dp else 100.dp),
+                    opacity = 1f - progress,
                 )
             }
 
@@ -429,21 +413,16 @@ fun OmniApp(isInPipMode: Boolean = false) {
                             onItemClick = { currentRoute = it },
                         )
                         val searchShape = RoundedCornerShape(50)
-                        val searchGlass = if (Build.VERSION.SDK_INT >= 31 && settings.glassNavigation && !reduceMotion) {
-                            Modifier.drawBackdrop(
-                                backdrop = contentBackdrop,
-                                shape = { searchShape },
-                                effects = { vibrancy(); blur(12.dp.toPx()); lens(18.dp.toPx(), 18.dp.toPx()) },
-                                onDrawSurface = { drawRect(backdropBackground.copy(alpha = .48f)) },
-                            )
-                        } else Modifier.background(MaterialTheme.colorScheme.surfaceContainer, searchShape)
+                        val searchSurface = Modifier
+                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .90f), searchShape)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), searchShape)
                         IconButton(
                             onClick = {
                                 navigationScroll.expand()
                                 com.omni.app.ui.home.HomeSearchFocus.request()
                                 currentRoute = Screen.Home.route
                             },
-                            modifier = Modifier.padding(end = 12.dp).size(54.dp).then(searchGlass),
+                            modifier = Modifier.padding(end = 12.dp).size(54.dp).then(searchSurface),
                         ) { Icon(Icons.Rounded.Search, "Search", Modifier.size(29.dp), tint = MaterialTheme.colorScheme.onSurface) }
                     }
                 }
@@ -455,7 +434,6 @@ fun OmniApp(isInPipMode: Boolean = false) {
                     progress = progress,
                     dragging = isDragging,
                     expandedHeight = screenHeightDp,
-                    backdrop = contentBackdrop,
                     playerViewModel = playerViewModel,
                     onExpand = { expand() },
                     onCollapse = { collapse() },
@@ -525,7 +503,6 @@ private fun PlayerSheet(
     progress: Float,
     dragging: Boolean,
     expandedHeight: Dp,
-    backdrop: Backdrop,
     playerViewModel: OmniPlayerViewModel,
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
@@ -546,38 +523,24 @@ private fun PlayerSheet(
     val position by playerViewModel.currentPosition.collectAsStateWithLifecycle()
     val duration by playerViewModel.duration.collectAsStateWithLifecycle()
 
-    val glassMini =
-        settings.appleMusicMode && !reduceMotion && Build.VERSION.SDK_INT >= 31 && progress < .02f
-    val glassTint = MaterialTheme.colorScheme.surface.copy(alpha = .48f)
+    val compactSurface = settings.appleMusicMode && progress < .02f
     Surface(
         modifier =
             modifier
                 .fillMaxWidth()
                 .height(cardHeight),
         shape = RoundedCornerShape(cornerRadius),
-        color = if (glassMini) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (compactSurface) .90f else 1f),
+        border = if (compactSurface) {
+            androidx.compose.foundation.BorderStroke(
+                1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
+            )
+        } else null,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = elevation,
         shadowElevation = elevation,
     ) {
-        Box(
-            modifier =
-                Modifier.fillMaxSize()
-                    .then(
-                        if (glassMini)
-                            Modifier.drawBackdrop(
-                                backdrop = backdrop,
-                                shape = { RoundedCornerShape(cornerRadius) },
-                                effects = {
-                                    vibrancy()
-                                    blur(18.dp.toPx())
-                                    lens(24.dp.toPx(), 20.dp.toPx())
-                                },
-                                onDrawSurface = { drawRect(glassTint) },
-                            )
-                        else Modifier
-                    )
-        ) {
+        Box(Modifier.fillMaxSize()) {
             if (fullAlpha > 0f || dragging) {
                 Box(
                     modifier =
