@@ -1,81 +1,73 @@
 package com.omni.app.ui.components
 
-import android.os.Build
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.omni.app.ui.components.backdrop.LiquidBottomTab
-import com.omni.app.ui.components.backdrop.LiquidBottomTabs
-import com.omni.app.ui.theme.LocalOmniPreferences
+import com.omni.app.navigation.Screen
+import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 
-data class LiquidNavItem(val route: String, val label: String, val icon: ImageVector)
+private val tabs = listOf(
+    GlasmioTabItem(Screen.Home.route, "Home", SfSymbol.HouseFilled),
+    GlasmioTabItem(Screen.Downloads.route, "Downloads", SfSymbol.DownloadFilled),
+    GlasmioTabItem(Screen.Library.route, "Library", SfSymbol.MusicNoteSquareStackFilled),
+    GlasmioTabItem(Screen.Favorites.route, "Favorites", SfSymbol.StarFilled),
+)
 
 @Composable
 fun LiquidNavigationBar(
-    items: List<LiquidNavItem>,
-    selectedRoute: String?,
+    selectedRoute: String,
     onItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
 ) {
-    val settings = LocalOmniPreferences.current
-    val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-    val glass =
-        settings.glassNavigation &&
-            !settings.lowPerfMode &&
-            !settings.reduceAnimations &&
-            Build.VERSION.SDK_INT >= 31 &&
-            backdrop != null
-    if (glass) {
-        // Use the upstream catalogue component, including its draggable refracting selector.
-        LiquidBottomTabs(
-            selectedTabIndex = { selectedIndex },
-            onTabSelected = { index -> onItemClick(items[index].route) },
-            backdrop = backdrop!!,
-            tabsCount = items.size,
-            modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        ) {
-            items.forEachIndexed { index, item ->
-                LiquidBottomTab(
-                    onClick = { onItemClick(item.route) },
-                    modifier = Modifier.semantics { selected = index == selectedIndex },
-                ) {
-                    Icon(
-                        item.icon,
-                        null,
-                        Modifier.size(26.dp),
-                        tint =
-                            if (index == selectedIndex) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        item.label,
-                        color =
-                            if (index == selectedIndex) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        maxLines = 1,
+    val scheme = MaterialTheme.colorScheme
+    val colors = remember(scheme) {
+        defaultGlassColors(scheme.surface.luminance() < .5f, scheme.primary)
+    }
+    CompositionLocalProvider(
+        LocalGlassColors provides colors,
+        LocalGlassAppearance provides GlassAppearance(),
+    ) {
+        if (backdrop != null) {
+            GlasmioNavigationBar(
+                items = tabs,
+                selectedKey = selectedRoute,
+                onSelected = onItemClick,
+                onExpand = {},
+                compactProgress = remember { mutableFloatStateOf(0f) },
+                compactSize = 56.dp,
+                modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 10.dp),
+                backdrop = backdrop,
+            )
+        } else {
+            NavigationBar(modifier = modifier, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                tabs.forEach { tab ->
+                    NavigationBarItem(
+                        selected = tab.key == selectedRoute,
+                        onClick = { onItemClick(tab.key) },
+                        icon = { SfIcon(tab.symbol, null) },
+                        label = { Text(tab.label) },
                     )
                 }
-            }
-        }
-    } else {
-        NavigationBar(modifier = modifier, windowInsets = WindowInsets(0, 0, 0, 0)) {
-            items.forEachIndexed { index, item ->
-                NavigationBarItem(
-                    selected = index == selectedIndex,
-                    onClick = { onItemClick(item.route) },
-                    icon = { Icon(item.icon, null) },
-                    label = { Text(item.label) },
-                )
             }
         }
     }

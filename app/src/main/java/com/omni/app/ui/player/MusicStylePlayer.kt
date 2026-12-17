@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,15 +46,18 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.omni.app.ui.player.lyrics.LyricsPane
-import io.github.neoruaa.glasmio.core.GlasmioTheme
+import com.omni.app.ui.components.OmniGlasmioOverlayTheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.glass.render.Backdrop as GlasmioBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as glasmioLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop as rememberGlasmioBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioActionSheetContent
+import io.github.neoruaa.glasmio.ui.GlasmioBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -379,54 +384,68 @@ fun MusicStylePlayer(
                 timer = true
             },
         )
-    if (timer)
-        AlertDialog(
-            onDismissRequest = { timer = false },
-            title = { Text("Sleep timer") },
-            text = {
-                Column {
-                    listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                        TextButton(
-                            onClick = {
-                                viewModel.startSleepTimer(minutes)
-                                timer = false
-                            }
-                        ) {
-                            Text("$minutes minutes")
-                        }
-                    }
-                    TextButton(
-                        onClick = {
-                            viewModel.stopSleepTimer()
-                            timer = false
-                        }
-                    ) {
-                        Text("Turn off timer")
-                    }
-                }
+    PlayerActionSheet("Sleep timer", timer, menuBackdrop, onDismiss = { timer = false }) {
+        listOf(15, 30, 45, 60, 90).forEachIndexed { index, minutes ->
+            GlasmioListRow(
+                title = "$minutes minutes",
+                showDisclosure = false,
+                showTopSeparator = index != 0,
+                onClick = {
+                    viewModel.startSleepTimer(minutes)
+                    timer = false
+                },
+            )
+        }
+        GlasmioListRow(
+            title = "Turn off timer",
+            showDisclosure = false,
+            onClick = {
+                viewModel.stopSleepTimer()
+                timer = false
             },
-            confirmButton = { TextButton(onClick = { timer = false }) { Text("Cancel") } },
         )
-    if (output) ModalBottomSheet(
-        onDismissRequest = { output = false },
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 20.dp)) {
-            Text("Audio output", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(16.dp))
-            listOf("Bluetooth devices" to Settings.ACTION_BLUETOOTH_SETTINGS,
-                "Sound settings" to Settings.ACTION_SOUND_SETTINGS).forEach { (label, action) ->
-                Row(Modifier.fillMaxWidth().clickable {
-                    runCatching { context.startActivity(Intent(action)) }
-                    output = false
-                }.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.weight(1f))
-                    Icon(Icons.Rounded.ChevronRight, null)
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
-            }
-            TextButton(onClick = { output = false }) { Text("Done") }
+    }
+    PlayerActionSheet("Audio output", output, menuBackdrop, onDismiss = { output = false }) {
+        GlasmioListRow(
+            title = "Bluetooth devices",
+            showTopSeparator = false,
+            onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                output = false
+            },
+        )
+        GlasmioListRow(
+            title = "Sound settings",
+            onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) }
+                output = false
+            },
+        )
+        GlasmioListRow("Done", showDisclosure = false, onClick = { output = false })
+    }
+}
+
+@Composable
+private fun PlayerActionSheet(
+    title: String,
+    visible: Boolean,
+    backdrop: GlasmioBackdrop,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    OmniGlasmioOverlayTheme(isDark = true) {
+        GlasmioBottomSheet(
+            title = title,
+            visible = visible,
+            fitContent = true,
+            backdrop = backdrop,
+            onDismissRequest = onDismiss,
+        ) {
+            GlasmioActionSheetContent(
+                title = title,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                content = content,
+            )
         }
     }
 }
@@ -619,7 +638,7 @@ private fun NowPlayingMenu(
             Triple("Sleep timer", Icons.Rounded.Schedule, onTimer),
             Triple("Player controls", Icons.Rounded.Tune, onControls),
         )
-        GlasmioTheme(isDark = true) {
+        OmniGlasmioOverlayTheme(isDark = true) {
             GlasmioBackdropProvider(backdrop) {
                 GlasmioCascadingMenu(
                     anchorBounds = anchor.bounds,

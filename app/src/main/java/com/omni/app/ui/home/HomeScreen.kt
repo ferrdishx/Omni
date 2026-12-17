@@ -41,6 +41,9 @@ import com.omni.app.data.prefs.OmniPreferences
 import com.omni.app.data.prefs.UserPreferences
 import com.omni.app.data.ytdlp.YtDlpManager
 import com.omni.app.data.download.DownloadType
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.painterResource
@@ -93,10 +96,10 @@ fun HomeScreen(
     var isSearchFocused by remember { mutableStateOf(false) }
 
     val searchViewModel: SearchViewModel = viewModel()
-    val searchResults by searchViewModel.searchResults.collectAsState()
-    val isSearching by searchViewModel.isSearching.collectAsState()
-    val recentSearches by searchViewModel.history.collectAsState()
-    val searchError by searchViewModel.error.collectAsState()
+    val searchResults by searchViewModel.searchResults.collectAsStateWithLifecycle()
+    val isSearching by searchViewModel.isSearching.collectAsStateWithLifecycle()
+    val recentSearches by searchViewModel.history.collectAsStateWithLifecycle()
+    val searchError by searchViewModel.error.collectAsStateWithLifecycle()
 
     val isUrl = remember(urlText) {
         com.omni.app.data.ytdlp.MediaLinks.extract(urlText) != null ||
@@ -168,11 +171,14 @@ fun HomeScreen(
             }
 
             val searchRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-            val focusRequested by HomeSearchFocus.pending.collectAsState()
-            LaunchedEffect(focusRequested) {
-                if (focusRequested) {
-                    searchRequester.requestFocus()
-                    HomeSearchFocus.pending.value = false
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(lifecycle, searchRequester) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    HomeSearchFocus.pending.collect { pending ->
+                        if (pending && searchRequester.requestFocus()) {
+                            HomeSearchFocus.pending.value = false
+                        }
+                    }
                 }
             }
             OutlinedTextField(

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,9 +56,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import coil.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -72,12 +70,13 @@ import com.omni.app.data.download.DownloadedMedia
 import com.omni.app.data.prefs.UserPreferences
 import com.omni.app.navigation.OmniNavHost
 import com.omni.app.navigation.Screen
-import com.omni.app.ui.components.LiquidNavItem
 import com.omni.app.ui.components.LiquidNavigationBar
 import com.omni.app.ui.onboarding.OnboardingScreen
 import com.omni.app.ui.player.OmniPlayerViewModel
 import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.ui.theme.OmniTheme
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as glasmioLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop as rememberGlasmioBackdrop
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collect
@@ -166,9 +165,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val screenHeightDp = maxHeight
         val screenHeightPx = with(density) { screenHeightDp.toPx() }
 
-        val navController = rememberNavController()
-        val backStackEntry by navController.currentBackStackEntryAsState()
-        val currentRoute = backStackEntry?.destination?.route
+        var currentRoute by rememberSaveable { mutableStateOf(Screen.Home.route) }
         val incomingMedia by
             com.omni.app.data.ytdlp.SharedMediaLinks.pending.collectAsStateWithLifecycle()
 
@@ -191,8 +188,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
             } ?: false
 
         val hasMedia = currentMedia != null
-        val hideBottomArea =
-            currentRoute == Screen.Settings.route || currentRoute == Screen.Player.route
+        val hideBottomArea = currentRoute == Screen.Settings.route
 
         val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
         val sheetExpansion = remember { Animatable(0f) }
@@ -211,6 +207,8 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val progress = (if (isDragging) dragExpansion else sheetExpansion.value).coerceIn(0f, 1f)
         val showSheet = hasMedia && !hideBottomArea && !isInPipMode
         val showNavBar = !hideBottomArea && !isInPipMode
+        val useGlassNavigation = showNavBar && settings.glassNavigation && !reduceMotion
+        val navigationBackdrop = rememberGlasmioBackdrop()
 
         LaunchedEffect(hasMedia, expandPlayer, settleRequest, reduceMotion, isDragging) {
             if (isDragging) return@LaunchedEffect
@@ -233,8 +231,6 @@ fun OmniApp(isInPipMode: Boolean = false) {
         fun collapse() {
             expandPlayer = false
         }
-
-        BackHandler(enabled = showSheet && progress > 0f) { collapse() }
 
         val dragState = rememberDraggableState { delta ->
             dragExpansion = (dragExpansion - delta / collapsedTopPx).coerceIn(0f, 1f)
@@ -319,7 +315,11 @@ fun OmniApp(isInPipMode: Boolean = false) {
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                modifier = Modifier.fillMaxSize().layerBackdrop(contentBackdrop),
+                modifier = Modifier.fillMaxSize().then(
+                    if ((showNavBar && !settings.lowPerfMode) || (showSheet && !reduceMotion))
+                        Modifier.layerBackdrop(contentBackdrop)
+                    else Modifier
+                ),
                 bottomBar = {
                     val bottomPad =
                         when {
@@ -354,11 +354,16 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 } else {
                     Box(
                         modifier =
-                            Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding())
+                            Modifier.fillMaxSize().then(
+                                if (useGlassNavigation) Modifier.glasmioLayerBackdrop(navigationBackdrop, reuseContent = true)
+                                else Modifier
+                            ).padding(top = innerPadding.calculateTopPadding())
                     ) {
                         OmniNavHost(
-                            navController = navController,
+                            route = currentRoute,
                             playerViewModel = playerViewModel,
+                            reduceMotion = reduceMotion,
+                            onNavigate = { currentRoute = it },
                             onOpenPlayer = { expand() },
                         )
                     }
@@ -368,7 +373,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
             LaunchedEffect(incomingMedia) {
                 if (incomingMedia != null) {
                     expandPlayer = false
-                    navController.navigate(Screen.Home.route) { launchSingleTop = true }
+                    currentRoute = Screen.Home.route
                 }
             }
 
@@ -407,39 +412,12 @@ fun OmniApp(isInPipMode: Boolean = false) {
                         .navigationBarsPadding()
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                    LiquidNavigationBar(
-                        backdrop = contentBackdrop,
-                        modifier = Modifier.weight(1f),
-                        items =
-                            listOf(
-                                LiquidNavItem(Screen.Home.route, "Home", Icons.Rounded.Home),
-                                LiquidNavItem(
-                                    Screen.Downloads.route,
-                                    "Downloads",
-                                    Icons.Rounded.FileDownload,
-                                ),
-                                LiquidNavItem(
-                                    Screen.Library.route,
-                                    "Library",
-                                    Icons.Rounded.LibraryMusic,
-                                ),
-                                LiquidNavItem(
-                                    Screen.Favorites.route,
-                                    "Favorites",
-                                    Icons.Rounded.Star,
-                                ),
-                            ),
-                        selectedRoute = currentRoute ?: Screen.Home.route,
-                        onItemClick = { route ->
-                            navController.navigate(route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                    )
+                        LiquidNavigationBar(
+                            backdrop = navigationBackdrop.takeIf { useGlassNavigation },
+                            modifier = Modifier.weight(1f),
+                            selectedRoute = currentRoute,
+                            onItemClick = { currentRoute = it },
+                        )
                         val searchShape = RoundedCornerShape(50)
                         val searchGlass = if (Build.VERSION.SDK_INT >= 31 && settings.glassNavigation && !reduceMotion) {
                             Modifier.drawBackdrop(
@@ -452,11 +430,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                         IconButton(
                             onClick = {
                                 com.omni.app.ui.home.HomeSearchFocus.request()
-                                navController.navigate(Screen.Home.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+                                currentRoute = Screen.Home.route
                             },
                             modifier = Modifier.padding(end = 12.dp).size(54.dp).then(searchGlass),
                         ) { Icon(Icons.Rounded.Search, "Search", Modifier.size(29.dp), tint = MaterialTheme.colorScheme.onSurface) }
@@ -464,6 +438,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 }
             }
 
+            BackHandler(enabled = showSheet && progress > 0f) { collapse() }
             if (showSheet) {
                 PlayerSheet(
                     progress = progress,

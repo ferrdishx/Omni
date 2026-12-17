@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.omni.app.data.download.DownloadedMedia
-import io.github.neoruaa.glasmio.core.GlasmioTheme
+import com.omni.app.ui.components.OmniGlasmioOverlayTheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
@@ -31,7 +31,7 @@ internal fun TrackContextMenu(
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    GlasmioTheme(isDark = colors.surface.luminance() < .5f, colorScheme = colors, typography = typography) {
+    OmniGlasmioOverlayTheme(isDark = colors.surface.luminance() < .5f, colorScheme = colors, typography = typography) {
         GlasmioBackdropProvider(backdrop) {
             GlasmioCascadingMenu(
                 anchorBounds = source,

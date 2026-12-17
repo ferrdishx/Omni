@@ -59,8 +59,8 @@ android {
         applicationId = "com.omni.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.9.0"
+        versionCode = 18
+        versionName = "1.9.2"
         manifestPlaceholders["omniAppLabel"] = "@string/app_name"
     }
 
@@ -124,6 +124,7 @@ android {
     }
 
     packaging {
+        dex.useLegacyPackaging = true
         jniLibs.useLegacyPackaging = true
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -132,7 +133,7 @@ android {
 }
 
 dependencies {
-    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.6")
+    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.6")
     implementation("io.github.kyant0:backdrop:1.0.6")
     implementation("io.github.kyant0:shapes:1.2.0")
     implementation(libs.youtubedl.android)
@@ -146,7 +147,6 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.compose.fonts)
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
