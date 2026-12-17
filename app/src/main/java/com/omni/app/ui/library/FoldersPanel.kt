@@ -9,6 +9,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
+import com.omni.app.ui.components.OmniGlasmioOverlayTheme
+import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import com.omni.app.data.library.FolderLibrary
 
 @Composable
@@ -25,31 +30,37 @@ fun FoldersPanel() {
                 runCatching { FolderLibrary.add(context, it) }.onFailure { error = it.message }
             }
         }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Music folders", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Choose a folder on your phone or SD card. Omni reads its media and subfolders directly, without copying your music."
-        )
-        FilledTonalButton(onClick = { picker.launch(null) }) { Text("Add folder") }
-        progress?.let {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("Scanning media: $it")
-        }
-        roots.forEach { root ->
-            ElevatedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(Uri.decode(root.substringAfterLast('/')))
-                    problems[root]?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { FolderLibrary.remove(context, root) }) {
-                        Text("Remove from library")
+    OmniGlasmioOverlayTheme(isDark = MaterialTheme.colorScheme.surface.luminance() < .5f) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Music folders", style = MaterialTheme.typography.titleLarge)
+            Text("Add a folder from this device or an SD card.", style = MaterialTheme.typography.bodySmall)
+            GlasmioButton(onClick = { picker.launch(null) }, sampleBackdrop = false) { Text("Add folder") }
+            progress?.let {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Scanning media: $it")
+            }
+            if (roots.isNotEmpty()) {
+                GlasmioGroupedList {
+                    roots.forEachIndexed { index, root ->
+                        GlasmioListRow(
+                            title = Uri.decode(root.substringAfterLast('/')),
+                            subtitle = problems[root],
+                            showTopSeparator = index > 0,
+                        )
+                        GlasmioListRow(
+                            title = "Remove from library",
+                            titleColor = MaterialTheme.colorScheme.error,
+                            showDisclosure = false,
+                            onClick = { FolderLibrary.remove(context, root) },
+                        )
                     }
                 }
             }
+            if (roots.isNotEmpty()) {
+                Text("Removing a folder from the library keeps its files on your device.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        Text(
-            "Removing a folder only removes its access from Omni. Files stay in their original location.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }

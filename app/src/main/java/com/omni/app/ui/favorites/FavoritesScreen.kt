@@ -2,6 +2,7 @@ package com.omni.app.ui.favorites
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.SubcomposeAsyncImage
 import coil.decode.VideoFrameDecoder
 import coil.request.ImageRequest
+import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.data.download.DownloadEntity
 import com.omni.app.data.favorites.FavoriteItem
 import com.omni.app.data.favorites.FavoriteViewModel
@@ -192,7 +194,10 @@ fun FavoritesScreen(
                 }
             }
         } else {
+            val gridState = rememberLazyGridState()
+            BindNavigationScroll(gridState)
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(160.dp),
                 modifier = Modifier.fillMaxSize().padding(
                     top = if (hasFilter) 0.dp else padding.calculateTopPadding()

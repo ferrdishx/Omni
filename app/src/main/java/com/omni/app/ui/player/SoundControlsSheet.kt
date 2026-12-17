@@ -4,277 +4,262 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.omni.app.ui.library.FoldersPanel
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.ui.*
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val controlSections = listOf("Equalizer", "Playback", "Transitions", "Folders").map { it to it }
+private val stockPresets = listOf("Flat", "Bass", "Vocal", "Treble", "Warm")
+
 @Composable
 fun SoundControlsSheet(
     viewModel: OmniPlayerViewModel,
     onClose: () -> Unit,
     onSleepTimer: (() -> Unit)? = null,
+    backdrop: Backdrop? = null,
 ) {
     var section by remember { mutableStateOf("Equalizer") }
-    val state by viewModel.soundState.collectAsStateWithLifecycle()
-    val speed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
-    val sampleRate by viewModel.sampleRate.collectAsStateWithLifecycle()
-    val pitch by viewModel.playbackPitch.collectAsStateWithLifecycle()
-    var savingPreset by remember { mutableStateOf(false) }
-    var presetName by remember { mutableStateOf("") }
-    var presetError by remember { mutableStateOf<String?>(null) }
-    if (savingPreset)
-        AlertDialog(
-            onDismissRequest = { savingPreset = false },
-            title = { Text("Save preset") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        presetName,
-                        {
-                            presetName = it
-                            presetError = null
-                        },
-                        label = { Text("Name") },
-                        singleLine = true,
-                    )
-                    presetError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        runCatching { SoundEngine.savePreset(presetName) }
-                            .onSuccess { savingPreset = false }
-                            .onFailure { presetError = it.message }
-                    }
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = { TextButton(onClick = { savingPreset = false }) { Text("Cancel") } },
-        )
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    PlayerGlassSheet(
+        title = "Player controls",
+        onClose = onClose,
+        backdrop = backdrop,
+        topBarBlurProgress = if (listState.canScrollBackward) 1f else 0f,
     ) {
+        val insets = LocalGlasmioSheetContentPadding.current
         LazyColumn(
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = insets.calculateTopPadding() + 8.dp,
+                bottom = insets.calculateBottomPadding() + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Player controls", style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            when (section) {
-                                "Equalizer" ->
-                                    if (state.enabled)
-                                        "10-band audio processing · Edits apply immediately"
-                                    else "Effects bypassed · Adjust settings, then enable"
-                                "Playback" -> "Speed, pitch and sleep timer"
-                                "Transitions" -> "Crossfade curves and temporary filters"
-                                else -> "Phone and SD card music folders"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close") }
+                GlasmioSegmentedControl(
+                    items = controlSections,
+                    selected = section,
+                    onSelected = {
+                        section = it
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item(key = section) {
+                when (section) {
+                    "Equalizer" -> PlayerEqualizerControls(viewModel)
+                    "Playback" -> PlayerPlaybackControls(viewModel, onSleepTimer)
+                    "Transitions" -> TransitionsPanel()
+                    else -> FoldersPanel()
                 }
             }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("Equalizer", "Playback", "Transitions", "Folders")) { label ->
-                        com.omni.app.ui.components.MusicPill(section == label, { section = label }, label = { Text(label) })
-                    }
-                }
-            }
-            if (section == "Equalizer") {
-                item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Equalizer & effects",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Switch(state.enabled, SoundEngine::setEnabled)
-                    }
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(
-                            listOf("Flat", "Bass", "Vocal", "Treble", "Warm") +
-                                state.customPresets.keys
-                        ) { name ->
-                            com.omni.app.ui.components.MusicPill(
-                                selected = state.preset == name,
-                                onClick = { SoundEngine.setPreset(name) },
-                                label = { Text(name) },
-                            )
-                        }
-                    }
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(state.preset, style = MaterialTheme.typography.titleSmall)
-                        TextButton(
-                            onClick = {
-                                presetName = ""
-                                presetError = null
-                                savingPreset = true
-                            }
-                        ) {
-                            Text("Save preset")
-                        }
-                    }
-                    EqualizerPanel(state, sampleRate)
-                }
-                if (state.bassAvailable)
-                    item {
-                        SoundSlider(
-                            "Bass boost",
-                            state.bass / 10f,
-                            0f..100f,
-                            { SoundEngine.setBass((it * 10).toInt()) },
-                            { "${it.toInt()}%" },
-                            state.enabled,
-                        )
-                    }
-                if (state.spatialAvailable)
-                    item {
-                        SoundSlider(
-                            "Spatial effect",
-                            state.spatial / 10f,
-                            0f..100f,
-                            { SoundEngine.setSpatial((it * 10).toInt()) },
-                            { "${it.toInt()}%" },
-                            state.enabled,
-                        )
-                    }
-                if (state.gainAvailable)
-                    item {
-                        SoundSlider(
-                            "Loudness gain",
-                            state.gain / 100f,
-                            0f..6f,
-                            { SoundEngine.setGain((it * 100).toInt()) },
-                            { "+%.1f dB".format(Locale.US, it) },
-                            state.enabled,
-                        )
-                    }
-            }
-            if (section == "Playback") {
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Fade on play / pause")
-                        Switch(
-                            state.transportFade,
-                            { SoundEngine.configureTransportFade(enabled = it) },
-                        )
-                    }
-                    SoundSlider(
-                        "Fade duration",
-                        state.transportFadeMs.toFloat(),
-                        120f..600f,
-                        { SoundEngine.configureTransportFade(durationMs = it.toInt()) },
-                        { "${it.toInt()} ms" },
-                        enabled = state.transportFade,
-                    )
-                }
-                item { HorizontalDivider() }
-                item {
-                    SoundSlider(
-                        "Playback speed",
-                        speed.coerceIn(0.3f, 3f),
-                        0.3f..3f,
-                        { viewModel.setPlaybackSpeed(kotlin.math.round(it * 10f) / 10f) },
-                        { "%.2f×".format(Locale.US, it) },
-                    )
-                }
-                item {
-                    SoundSlider(
-                        "Pitch",
-                        pitch.coerceIn(0.5f, 2f),
-                        0.5f..2f,
-                        viewModel::setPitch,
-                        { "%.2f×".format(Locale.US, it) },
-                    )
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Skip silence")
-                            Text(
-                                "Skip quiet gaps during playback",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Switch(state.skipSilence, SoundEngine::setSkipSilence)
-                    }
-                }
-                item {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                SoundEngine.setPreset("Flat")
-                                SoundEngine.setPreamp(0f)
-                                SoundEngine.setBass(0)
-                                SoundEngine.setSpatial(0)
-                                SoundEngine.setGain(0)
-                                SoundEngine.setSkipSilence(false)
-                                viewModel.setPlaybackSpeed(1f)
-                                viewModel.setPitch(1f)
-                            }
-                        ) {
-                            Text("Reset")
-                        }
-                        onSleepTimer?.let { action ->
-                            FilledTonalButton(onClick = action) { Text("Sleep timer") }
-                        }
-                    }
-                }
-            }
-            if (section == "Transitions") item { TransitionsPanel() }
-            if (section == "Folders") item { com.omni.app.ui.library.FoldersPanel() }
         }
     }
 }
 
 @Composable
-private fun SoundSlider(
+private fun PlayerEqualizerControls(viewModel: OmniPlayerViewModel) {
+    val state by viewModel.soundState.collectAsStateWithLifecycle()
+    val sampleRate by viewModel.sampleRate.collectAsStateWithLifecycle()
+    val presets = remember(state.customPresets) { stockPresets + state.customPresets.keys }
+    var savingPreset by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
+    var presetError by remember { mutableStateOf<String?>(null) }
+    val alertBackdrop = rememberCanvasBackdrop(MaterialTheme.colorScheme.surface)
+    GlasmioAlertDialog(
+        onDismissRequest = { savingPreset = false },
+        title = "Save preset",
+        backdrop = alertBackdrop,
+        visible = savingPreset,
+        buttons = listOf(
+            GlasmioAlertButtonSpec("Cancel", { savingPreset = false }, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec("Save", {
+                runCatching { SoundEngine.savePreset(presetName) }
+                    .onSuccess { savingPreset = false }
+                    .onFailure { presetError = it.message }
+            }),
+        ),
+    ) {
+        GlasmioTextField(
+            value = presetName,
+            onValueChange = {
+                presetName = it
+                presetError = null
+            },
+            placeholder = "Name",
+        )
+        presetError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GlasmioGroupedList {
+            PlayerToggleRow(
+                "Equalizer & effects",
+                state.enabled,
+                SoundEngine::setEnabled,
+                subtitle = if (state.enabled) "Edits apply immediately" else "Effects bypassed",
+            )
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(presets, key = { it }) { name ->
+                PlayerChoiceButton(name, state.preset == name) { SoundEngine.setPreset(name) }
+            }
+        }
+        GlasmioGroupedList {
+            GlasmioListRow(
+                title = "Save preset",
+                detail = state.preset,
+                showTopSeparator = false,
+                onClick = {
+                    presetName = ""
+                    presetError = null
+                    savingPreset = true
+                },
+            )
+        }
+        EqualizerPanel(state, sampleRate)
+        if (state.bassAvailable) {
+            PlayerSoundSlider(
+                "Bass boost", state.bass / 10f, 0f..100f,
+                { SoundEngine.setBass((it * 10).roundToInt()) }, { "${it.toInt()}%" }, state.enabled,
+            )
+        }
+        if (state.spatialAvailable) {
+            PlayerSoundSlider(
+                "Spatial effect", state.spatial / 10f, 0f..100f,
+                { SoundEngine.setSpatial((it * 10).roundToInt()) }, { "${it.toInt()}%" }, state.enabled,
+            )
+        }
+        if (state.gainAvailable) {
+            PlayerSoundSlider(
+                "Loudness gain", state.gain / 100f, 0f..6f,
+                { SoundEngine.setGain((it * 100).roundToInt()) }, { "+%.1f dB".format(Locale.US, it) },
+                state.enabled,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerPlaybackControls(viewModel: OmniPlayerViewModel, onSleepTimer: (() -> Unit)?) {
+    val state by viewModel.soundState.collectAsStateWithLifecycle()
+    val speed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
+    val pitch by viewModel.playbackPitch.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GlasmioGroupedList {
+            PlayerToggleRow("Fade on play / pause", state.transportFade, {
+                SoundEngine.configureTransportFade(enabled = it)
+            })
+        }
+        PlayerSoundSlider(
+            "Fade duration", state.transportFadeMs.toFloat(), 120f..600f,
+            { SoundEngine.configureTransportFade(durationMs = it.roundToInt()) },
+            { "${it.roundToInt()} ms" }, state.transportFade,
+        )
+        PlayerSoundSlider(
+            "Playback speed", speed, .3f..3f, viewModel::setPlaybackSpeed,
+            { "%.2f×".format(Locale.US, it) }, step = .1f,
+        )
+        PlayerSoundSlider(
+            "Pitch", pitch, .5f..2f, viewModel::setPitch, { "%.2f×".format(Locale.US, it) },
+        )
+        GlasmioGroupedList {
+            PlayerToggleRow(
+                "Skip silence", state.skipSilence, SoundEngine::setSkipSilence,
+                subtitle = "Skip quiet gaps during playback",
+            )
+            onSleepTimer?.let { GlasmioListRow("Sleep timer", onClick = it) }
+            GlasmioListRow(
+                title = "Reset playback and effects",
+                showDisclosure = false,
+                onClick = {
+                    SoundEngine.setPreset("Flat")
+                    SoundEngine.setPreamp(0f)
+                    SoundEngine.setBass(0)
+                    SoundEngine.setSpatial(0)
+                    SoundEngine.setGain(0)
+                    SoundEngine.setSkipSilence(false)
+                    viewModel.setPlaybackSpeed(1f)
+                    viewModel.setPitch(1f)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PlayerToggleRow(
+    label: String,
+    checked: Boolean,
+    onToggle: (Boolean) -> Unit,
+    subtitle: String? = null,
+) {
+    GlasmioListRow(
+        title = label,
+        subtitle = subtitle,
+        showTopSeparator = false,
+        trailing = {
+            GlasmioSwitch(checked, onToggle, Modifier.semantics { contentDescription = label })
+        },
+    )
+}
+
+@Composable
+internal fun PlayerSoundSlider(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit,
     format: (Float) -> String,
     enabled: Boolean = true,
+    step: Float? = null,
 ) {
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                format(value),
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelLarge,
-            )
+            Text(format(value), style = MaterialTheme.typography.labelLarge)
         }
-        Slider(
-            value.coerceIn(range),
-            onChange,
+        GlasmioSlider(
+            value = value.coerceIn(range),
+            onValueChange = { raw ->
+                val next = if (step == null) raw else (raw / step).roundToInt() * step
+                val clamped = next.coerceIn(range)
+                if (abs(clamped - value) > .0001f) onChange(clamped)
+            },
+            modifier = Modifier.semantics { contentDescription = label },
             valueRange = range,
             enabled = enabled,
-            steps = if (label == "Playback speed") 26 else 0,
         )
     }
+}
+
+@Composable
+internal fun PlayerChoiceButton(label: String, choiceSelected: Boolean, onClick: () -> Unit) {
+    GlasmioButton(
+        onClick = onClick,
+        size = GlasmioButtonSize.Small,
+        emphasis = if (choiceSelected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+        sampleBackdrop = false,
+        modifier = Modifier.semantics { selected = choiceSelected },
+    ) { Text(label, maxLines = 1) }
 }

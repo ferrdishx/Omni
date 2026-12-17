@@ -2,6 +2,7 @@ package com.omni.app.ui.home
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.ui.theme.*
 import androidx.compose.ui.text.font.FontFamily
 import com.omni.app.data.prefs.OmniPreferences
@@ -108,6 +110,16 @@ fun HomeScreen(
     val isPlaylist = remember(urlText) {
         urlText.contains("playlist?list=") || urlText.contains("&list=")
     }
+    val resultsListState = rememberLazyListState()
+    val galleryListState = rememberLazyListState()
+    val preferences = com.omni.app.ui.theme.LocalOmniPreferences.current
+    BindNavigationScroll(
+        when {
+            searchResults.isNotEmpty() && !isUrl -> resultsListState
+            preferences.appleMusicMode && !isSearching && urlText.isBlank() -> galleryListState
+            else -> null
+        },
+    )
     val incomingMedia by com.omni.app.data.ytdlp.SharedMediaLinks.pending.collectAsStateWithLifecycle()
     LaunchedEffect(incomingMedia) {
         incomingMedia?.let { shared ->
@@ -295,6 +307,7 @@ fun HomeScreen(
                         searching && results.isEmpty() -> { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeCap = androidx.compose.ui.graphics.StrokeCap.Round) } }
                         results.isNotEmpty() && !url -> {
                             LazyColumn(
+                                state = resultsListState,
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 contentPadding = PaddingValues(top = 12.dp, bottom = 176.dp),
@@ -309,7 +322,7 @@ fun HomeScreen(
                         }
                         settings.appleMusicMode && !url && urlText.isBlank() -> {
                             val media by remember(playerViewModel) {playerViewModel.getLibraryMedia()}.collectAsStateWithLifecycle(emptyList())
-                            MusicHomeGallery(media) { track -> playerViewModel.playAllMedia(listOf(track),0);onOpenPlayer() }
+                            MusicHomeGallery(media, galleryListState) { track -> playerViewModel.playAllMedia(listOf(track),0);onOpenPlayer() }
                         }
                         else -> {
                                 Column(

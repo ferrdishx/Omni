@@ -19,6 +19,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -75,8 +77,8 @@ import com.omni.app.ui.onboarding.OnboardingScreen
 import com.omni.app.ui.player.OmniPlayerViewModel
 import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.ui.theme.OmniTheme
-import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop as glasmioLayerBackdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop as rememberGlasmioBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collect
@@ -208,7 +210,14 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val showSheet = hasMedia && !hideBottomArea && !isInPipMode
         val showNavBar = !hideBottomArea && !isInPipMode
         val useGlassNavigation = showNavBar && settings.glassNavigation && !reduceMotion
-        val navigationBackdrop = rememberGlasmioBackdrop()
+        // A uniform, theme-colored source keeps artwork and status colors out of the tab lenses.
+        val navigationBackdrop = rememberCanvasBackdrop(backdropBackground)
+        val pageScrollStates = remember { mutableStateMapOf<String, ScrollableState>() }
+        val navigationScroll = rememberGlasmioNavigationScrollState(
+            scrollState = pageScrollStates[currentRoute],
+            enabled = useGlassNavigation,
+        )
+        LaunchedEffect(currentRoute, useGlassNavigation) { navigationScroll.expand() }
 
         LaunchedEffect(hasMedia, expandPlayer, settleRequest, reduceMotion, isDragging) {
             if (isDragging) return@LaunchedEffect
@@ -354,15 +363,15 @@ fun OmniApp(isInPipMode: Boolean = false) {
                 } else {
                     Box(
                         modifier =
-                            Modifier.fillMaxSize().then(
-                                if (useGlassNavigation) Modifier.glasmioLayerBackdrop(navigationBackdrop, reuseContent = true)
-                                else Modifier
-                            ).padding(top = innerPadding.calculateTopPadding())
+                            Modifier.fillMaxSize()
+                                .padding(top = innerPadding.calculateTopPadding())
+                                .nestedScroll(navigationScroll.nestedScrollConnection)
                     ) {
                         OmniNavHost(
                             route = currentRoute,
                             playerViewModel = playerViewModel,
                             reduceMotion = reduceMotion,
+                            pageScrollStates = pageScrollStates,
                             onNavigate = { currentRoute = it },
                             onOpenPlayer = { expand() },
                         )
@@ -416,6 +425,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                             backdrop = navigationBackdrop.takeIf { useGlassNavigation },
                             modifier = Modifier.weight(1f),
                             selectedRoute = currentRoute,
+                            navigationScroll = navigationScroll,
                             onItemClick = { currentRoute = it },
                         )
                         val searchShape = RoundedCornerShape(50)
@@ -429,6 +439,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                         } else Modifier.background(MaterialTheme.colorScheme.surfaceContainer, searchShape)
                         IconButton(
                             onClick = {
+                                navigationScroll.expand()
                                 com.omni.app.ui.home.HomeSearchFocus.request()
                                 currentRoute = Screen.Home.route
                             },

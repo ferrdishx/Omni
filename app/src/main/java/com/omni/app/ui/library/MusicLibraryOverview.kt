@@ -1,5 +1,6 @@
 package com.omni.app.ui.library
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.data.download.DownloadedMedia
 
 @Composable
@@ -27,9 +29,12 @@ fun MusicLibraryOverview(
     onPlay: (DownloadedMedia) -> Unit,
     onMenu: (DownloadedMedia, Rect) -> Unit,
 ) {
-    val recent = media.sortedByDescending { it.timestamp }.take(12)
+    val recent = remember(media) { media.sortedByDescending { it.timestamp }.take(12) }
+    val listState = rememberLazyListState()
+    BindNavigationScroll(listState)
     LazyColumn(
-        Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 190.dp),
     ) {
         item {

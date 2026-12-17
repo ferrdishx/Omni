@@ -46,6 +46,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.decode.VideoFrameDecoder
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.ui.theme.LocalOmniDimensions
 import com.omni.app.data.prefs.OmniPreferences
 import com.omni.app.data.prefs.UserPreferences
@@ -68,6 +69,7 @@ fun DownloadsScreen(
     val prefs = remember { UserPreferences(context) }
     val settings by prefs.preferences.collectAsState(initial = OmniPreferences())
     val listState = rememberLazyListState()
+    BindNavigationScroll(listState)
     val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
     val visibleCompleted = remember(scannedFiles, activeDownloads) {
         val pendingIds = activeDownloads.mapTo(mutableSetOf()) { it.id }

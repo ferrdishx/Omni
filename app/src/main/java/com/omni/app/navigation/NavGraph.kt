@@ -4,6 +4,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ fun OmniNavHost(
     route: String,
     playerViewModel: OmniPlayerViewModel,
     reduceMotion: Boolean,
+    pageScrollStates: MutableMap<String, ScrollableState>,
     onNavigate: (String) -> Unit,
     onOpenPlayer: () -> Unit,
 ) {
@@ -73,32 +75,43 @@ fun OmniNavHost(
     val latestNavigate = rememberUpdatedState(onNavigate)
     val latestOpenPlayer = rememberUpdatedState(onOpenPlayer)
     val latestReduceMotion = rememberUpdatedState(reduceMotion)
-    val entries: (String) -> NavEntry<String> = remember(playerViewModel) {
+    val entries: (String) -> NavEntry<String> = remember(playerViewModel, pageScrollStates) {
         { key ->
             NavEntry(key = key, contentKey = key) {
-                PageOverscroll(enabled = !latestReduceMotion.value) {
-                    when (key) {
-                        Screen.Home.route -> HomeScreen(
-                            onSettingsClick = { latestNavigate.value(Screen.Settings.route) },
-                            playerViewModel = playerViewModel,
-                            onOpenPlayer = { latestOpenPlayer.value() },
-                        )
-                        Screen.Downloads.route -> DownloadsScreen(
-                            playerViewModel = playerViewModel,
-                            onNavigateToPlayer = { latestOpenPlayer.value() },
-                        )
-                        Screen.Library.route -> LibraryScreen(
-                            playerViewModel = playerViewModel,
-                            onNavigateToPlayer = { latestOpenPlayer.value() },
-                        )
-                        Screen.Favorites.route -> FavoritesScreen(
-                            playerViewModel = playerViewModel,
-                            onNavigateToPlayer = { latestOpenPlayer.value() },
-                        )
-                        Screen.Settings.route -> SettingsScreen(
-                            onBack = { latestNavigate.value(Screen.Home.route) },
-                            playerViewModel = playerViewModel,
-                        )
+                val register: (ScrollableState) -> (() -> Unit) = remember(key, pageScrollStates) {
+                    { state ->
+                        pageScrollStates[key] = state
+                        val unregister: () -> Unit = {
+                            if (pageScrollStates[key] === state) pageScrollStates.remove(key)
+                        }
+                        unregister
+                    }
+                }
+                CompositionLocalProvider(LocalNavigationScrollRegistration provides register) {
+                    PageOverscroll(enabled = !latestReduceMotion.value) {
+                        when (key) {
+                            Screen.Home.route -> HomeScreen(
+                                onSettingsClick = { latestNavigate.value(Screen.Settings.route) },
+                                playerViewModel = playerViewModel,
+                                onOpenPlayer = { latestOpenPlayer.value() },
+                            )
+                            Screen.Downloads.route -> DownloadsScreen(
+                                playerViewModel = playerViewModel,
+                                onNavigateToPlayer = { latestOpenPlayer.value() },
+                            )
+                            Screen.Library.route -> LibraryScreen(
+                                playerViewModel = playerViewModel,
+                                onNavigateToPlayer = { latestOpenPlayer.value() },
+                            )
+                            Screen.Favorites.route -> FavoritesScreen(
+                                playerViewModel = playerViewModel,
+                                onNavigateToPlayer = { latestOpenPlayer.value() },
+                            )
+                            Screen.Settings.route -> SettingsScreen(
+                                onBack = { latestNavigate.value(Screen.Home.route) },
+                                playerViewModel = playerViewModel,
+                            )
+                        }
                     }
                 }
             }

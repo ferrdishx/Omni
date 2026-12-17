@@ -374,11 +374,12 @@ fun MusicStylePlayer(
             }
         }
     }
-    if (queue) QueueSheet(viewModel) { queue = false }
+    if (queue) QueueSheet(viewModel, onClose = { queue = false }, backdrop = menuBackdrop)
     if (controls)
         SoundControlsSheet(
             viewModel,
             { controls = false },
+            backdrop = menuBackdrop,
             onSleepTimer = {
                 controls = false
                 timer = true

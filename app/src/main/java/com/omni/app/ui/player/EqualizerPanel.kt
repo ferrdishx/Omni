@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -19,6 +20,9 @@ import androidx.compose.ui.unit.sp
 import com.omni.app.ui.player.audio.PcmEqualizer
 import java.util.Locale
 import kotlin.math.pow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 @Composable
 fun EqualizerPanel(state: SoundEngine.State, sampleRate: Int) {
@@ -46,33 +50,34 @@ fun EqualizerPanel(state: SoundEngine.State, sampleRate: Int) {
         val color = MaterialTheme.colorScheme.primary
         val grid = MaterialTheme.colorScheme.outlineVariant
         val rate = sampleRate.takeIf { it >= 8000 } ?: 48000
-        val response =
-            remember(state, rate) {
-                List(128) { index ->
+        val response by produceState(
+            initialValue = FloatArray(128),
+            state.enabled, state.levels, state.bass, state.gain, state.preamp, rate,
+        ) {
+            value = withContext(Dispatchers.Default) {
+                val levels = state.levels.toIntArray()
+                FloatArray(128) { index ->
+                    ensureActive()
                     val frequency = 20.0 * ((rate / 2.0 * 0.95) / 20.0).pow(index / 127.0)
                     PcmEqualizer.responseDb(
-                            frequency,
-                            rate,
-                            state.enabled,
-                            state.levels.toIntArray(),
-                            state.bass,
-                            state.gain,
-                            state.preamp,
-                        )
-                        .toFloat()
+                        frequency, rate, state.enabled, levels, state.bass, state.gain, state.preamp,
+                    ).toFloat()
                 }
             }
-        Canvas(Modifier.fillMaxWidth().height(72.dp)) {
+        }
+        Spacer(Modifier.fillMaxWidth().height(72.dp).drawWithCache {
             val mid = size.height / 2
-            drawLine(grid, Offset(0f, mid), Offset(size.width, mid))
             val path = Path()
             response.forEachIndexed { index, value ->
                 val x = size.width * index / 127
                 val y = mid - value.coerceIn(-30f, 30f) / 30f * mid
                 if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            drawPath(path, color, style = Stroke(2.dp.toPx()))
-        }
+            onDrawBehind {
+                drawLine(grid, Offset(0f, mid), Offset(size.width, mid))
+                drawPath(path, color, style = Stroke(2.dp.toPx()))
+            }
+        })
         Text(
             "Frequency response · ${rate / 1000f} kHz",
             style = MaterialTheme.typography.labelSmall,

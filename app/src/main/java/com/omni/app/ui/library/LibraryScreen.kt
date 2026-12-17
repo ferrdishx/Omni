@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.data.download.*
 import com.omni.app.data.favorites.FavoriteViewModel
 import com.omni.app.data.playlists.PlaylistEntry
@@ -420,7 +422,10 @@ fun LibraryScreen(
                         }
                     }
                 }
+                val listState = rememberLazyListState()
+                BindNavigationScroll(listState)
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f),
                     contentPadding =
                         PaddingValues(start = 16.dp, end = 16.dp, bottom = 190.dp, top = 8.dp),

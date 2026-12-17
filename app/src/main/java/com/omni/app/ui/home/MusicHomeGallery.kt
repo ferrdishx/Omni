@@ -2,10 +2,12 @@ package com.omni.app.ui.home
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -13,9 +15,15 @@ import com.omni.app.data.download.DownloadedMedia
 import com.omni.app.ui.library.MusicCoverCard
 
 @Composable
-fun MusicHomeGallery(media: List<DownloadedMedia>, onPlay: (DownloadedMedia) -> Unit) {
-    val music = media.filter { it.isAudio }.sortedByDescending { it.timestamp }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 190.dp)) {
+fun MusicHomeGallery(
+    media: List<DownloadedMedia>,
+    listState: LazyListState,
+    onPlay: (DownloadedMedia) -> Unit,
+) {
+    val music = remember(media) { media.filter { it.isAudio }.sortedByDescending { it.timestamp } }
+    val recent = remember(music) { music.take(10) }
+    val byArtist = remember(music) { music.distinctBy { it.author }.take(10) }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 190.dp)) {
         item {
             Text(
                 "Your music",
@@ -44,7 +52,7 @@ fun MusicHomeGallery(media: List<DownloadedMedia>, onPlay: (DownloadedMedia) -> 
             }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    items(music.take(10), key = { it.id }) { track ->
+                    items(recent, key = { it.id }) { track ->
                         MusicCoverCard(track, onPlay, Modifier.width(170.dp))
                     }
                 }
@@ -59,7 +67,7 @@ fun MusicHomeGallery(media: List<DownloadedMedia>, onPlay: (DownloadedMedia) -> 
             }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    items(music.distinctBy { it.author }.take(10), key = { it.id }) { track ->
+                    items(byArtist, key = { it.id }) { track ->
                         MusicCoverCard(track, onPlay, Modifier.width(142.dp))
                     }
                 }
