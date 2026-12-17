@@ -49,7 +49,7 @@ import coil.request.ImageRequest
 import com.omni.app.navigation.BindNavigationScroll
 import com.omni.app.ui.theme.LocalOmniDimensions
 import com.omni.app.data.prefs.OmniPreferences
-import com.omni.app.data.prefs.UserPreferences
+import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.data.download.*
 import java.io.File
 
@@ -66,8 +66,12 @@ fun DownloadsScreen(
     }
     val scannedFiles by viewModel.scannedFiles.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val prefs = remember { UserPreferences(context) }
-    val settings by prefs.preferences.collectAsState(initial = OmniPreferences())
+    val settings = LocalOmniPreferences.current
+    val batchGroups = remember(downloads, activeDownloads) {
+        val activeBatches = activeDownloads.mapNotNull { it.batchId }.toSet()
+        if (activeBatches.isEmpty()) emptyMap()
+        else downloads.filter { it.batchId in activeBatches }.groupBy { it.batchId }
+    }
     val listState = rememberLazyListState()
     BindNavigationScroll(listState)
     val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
@@ -110,9 +114,6 @@ fun DownloadsScreen(
             contentPadding = PaddingValues(bottom = 170.dp)
         ) {
             if (activeDownloads.isNotEmpty()) {
-                val activeBatches = activeDownloads.mapNotNull { it.batchId }.toSet()
-                val batchGroups = downloads.groupBy { it.batchId }.filterKeys { it in activeBatches }
-
                 if (batchGroups.isNotEmpty()) {
                     items(batchGroups.keys.filterNotNull(), key = { "playlist-$it" }) { batchId ->
                         val items = batchGroups[batchId] ?: emptyList()

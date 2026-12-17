@@ -249,10 +249,25 @@ fun LibraryScreen(
             "Folders" -> com.omni.app.data.library.FolderLibrary.folder(media.filePath)
             else -> ""
         }
-    val grouped = filtered.groupBy(::groupKey)
-    val visible = if (group == null) filtered else filtered.filter { groupKey(it) == group }
-    val playlistMedia =
-        entries.map { entry -> library.find { it.filePath == entry.filePath } ?: entry.media() }
+    val grouped = remember(filtered, mode, overview, preferences.appleMusicMode, playlistId) {
+        if ((overview && preferences.appleMusicMode) || playlistId != null ||
+            mode !in listOf("Artists", "Albums", "Folders")
+        ) {
+            emptyMap()
+        } else {
+            filtered.groupBy(::groupKey)
+        }
+    }
+    val visible = group?.let { grouped[it].orEmpty() } ?: filtered
+    val playlistMedia = remember(entries, library) {
+        if (entries.isEmpty()) {
+            emptyList()
+        } else {
+            val byPath = HashMap<String, DownloadedMedia>(library.size)
+            library.forEach { track -> byPath.putIfAbsent(track.filePath, track) }
+            entries.map { entry -> byPath[entry.filePath] ?: entry.media() }
+        }
+    }
     BackHandler(
         enabled =
             selection.isNotEmpty() ||

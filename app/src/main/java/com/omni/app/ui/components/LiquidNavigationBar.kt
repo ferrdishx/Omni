@@ -1,36 +1,39 @@
 package com.omni.app.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.Backdrop
+import com.omni.app.ui.components.backdrop.LiquidBottomTab
+import com.omni.app.ui.components.backdrop.LiquidBottomTabs
 import com.omni.app.navigation.Screen
-import io.github.neoruaa.glasmio.core.GlassAppearance
-import io.github.neoruaa.glasmio.core.LocalGlassAppearance
-import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.core.defaultGlassColors
-import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationScrollState
-import io.github.neoruaa.glasmio.scaffold.glasmioNavigationScrollHint
-import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
-import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+
+private data class NavigationTab(val key: String, val label: String, val symbol: SfSymbol)
 
 private val tabs = listOf(
-    GlasmioTabItem(Screen.Home.route, "Home", SfSymbol.HouseFilled),
-    GlasmioTabItem(Screen.Downloads.route, "Downloads", SfSymbol.DownloadFilled),
-    GlasmioTabItem(Screen.Library.route, "Library", SfSymbol.MusicNoteSquareStackFilled),
-    GlasmioTabItem(Screen.Favorites.route, "Favorites", SfSymbol.StarFilled),
+    NavigationTab(Screen.Home.route, "Home", SfSymbol.HouseFilled),
+    NavigationTab(Screen.Downloads.route, "Downloads", SfSymbol.DownloadFilled),
+    NavigationTab(Screen.Library.route, "Library", SfSymbol.MusicNoteSquareStackFilled),
+    NavigationTab(Screen.Favorites.route, "Favorites", SfSymbol.StarFilled),
 )
 
 @Composable
@@ -41,35 +44,57 @@ fun LiquidNavigationBar(
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = remember(scheme) {
-        defaultGlassColors(scheme.surface.luminance() < .5f, scheme.primary)
+    if (backdrop == null) {
+        NavigationBar(modifier = modifier, windowInsets = WindowInsets(0, 0, 0, 0)) {
+            tabs.forEach { tab ->
+                NavigationBarItem(
+                    selected = tab.key == selectedRoute,
+                    onClick = { onItemClick(tab.key) },
+                    icon = { SfIcon(tab.symbol, null) },
+                    label = { Text(tab.label) },
+                )
+            }
+        }
+        return
     }
-    CompositionLocalProvider(
-        LocalGlassColors provides colors,
-        LocalGlassAppearance provides GlassAppearance(),
+
+    val index = tabs.indexOfFirst { it.key == selectedRoute }.coerceAtLeast(0)
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier.fillMaxWidth()
+            .padding(start = 12.dp, end = 8.dp, bottom = 10.dp)
+            .height(64.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        if (backdrop != null) {
-            GlasmioNavigationBar(
-                items = tabs,
-                selectedKey = selectedRoute,
-                onSelected = onItemClick,
-                onExpand = navigationScroll::expand,
-                compactProgress = navigationScroll.compactProgress,
-                compactSize = 56.dp,
-                modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 10.dp)
-                    .glasmioNavigationScrollHint(navigationScroll.scrollHintProgress),
-                backdrop = backdrop,
-            )
+        if (navigationScroll.isCompact) {
+            IconButton(
+                onClick = navigationScroll::expand,
+                modifier = Modifier.size(56.dp),
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = scheme.surfaceContainer,
+                    contentColor = scheme.primary,
+                ),
+            ) {
+                SfIcon(tabs[index].symbol, "Expand navigation", tint = scheme.primary, size = 26.dp)
+            }
         } else {
-            NavigationBar(modifier = modifier, windowInsets = WindowInsets(0, 0, 0, 0)) {
-                tabs.forEach { tab ->
-                    NavigationBarItem(
-                        selected = tab.key == selectedRoute,
+            LiquidBottomTabs(
+                selectedTabIndex = { index },
+                onTabSelected = { onItemClick(tabs[it].key) },
+                backdrop = backdrop,
+                tabsCount = tabs.size,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                tabs.forEachIndexed { tabIndex, tab ->
+                    val active = tabIndex == index
+                    val color = if (active) scheme.primary else scheme.onSurfaceVariant
+                    LiquidBottomTab(
                         onClick = { onItemClick(tab.key) },
-                        icon = { SfIcon(tab.symbol, null) },
-                        label = { Text(tab.label) },
-                    )
+                        modifier = Modifier.semantics { selected = active },
+                    ) {
+                        SfIcon(tab.symbol, null, tint = color, size = 26.dp)
+                        Text(tab.label, color = color, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+                    }
                 }
             }
         }

@@ -69,7 +69,10 @@ import com.omni.app.ui.onboarding.OnboardingScreen
 import com.omni.app.ui.player.OmniPlayerViewModel
 import com.omni.app.ui.theme.LocalOmniPreferences
 import com.omni.app.ui.theme.OmniTheme
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.lens
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
 import kotlin.math.abs
 import kotlinx.coroutines.flow.collect
@@ -203,7 +206,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
         val showNavBar = !hideBottomArea && !isInPipMode
         val useGlassNavigation = showNavBar && settings.glassNavigation && !reduceMotion
         // A uniform, theme-colored source keeps artwork and status colors out of the tab lenses.
-        val navigationBackdrop = rememberCanvasBackdrop(backdropBackground)
+        val navigationBackdrop = rememberCanvasBackdrop { drawRect(backdropBackground) }
         val pageScrollStates = remember { mutableStateMapOf<String, ScrollableState>() }
         val navigationScroll = rememberGlasmioNavigationScrollState(
             scrollState = pageScrollStates[currentRoute],
@@ -441,6 +444,7 @@ fun OmniApp(isInPipMode: Boolean = false) {
                     onCollapse = { collapse() },
                     dragModifier = sheetDragModifier,
                     entrance = sheetEntrance.asState(),
+                    backdrop = navigationBackdrop,
                 )
             }
             if (!isInPipMode) {
@@ -501,9 +505,11 @@ private fun PlayerSheet(
     onCollapse: () -> Unit,
     dragModifier: Modifier,
     entrance: State<Float>,
+    backdrop: Backdrop,
 ) {
     val showFull by remember(progress) { derivedStateOf { progress.value > .04f } }
     val showMini by remember(progress) { derivedStateOf { progress.value < .28f } }
+    val miniAtRest by remember(progress) { derivedStateOf { progress.value <= .001f } }
     val settings = LocalOmniPreferences.current
     val reduceMotion = settings.reduceAnimations || settings.lowPerfMode
     val currentMedia by playerViewModel.currentMediaItem.collectAsStateWithLifecycle()
@@ -534,6 +540,9 @@ private fun PlayerSheet(
 
     if (showMini || dragging) {
         val compactSurface = settings.appleMusicMode
+        val useMiniGlass = compactSurface && miniAtRest && !dragging
+        val miniShape = RoundedCornerShape(MINI_CORNER)
+        val miniColor = MaterialTheme.colorScheme.surfaceContainer
         Surface(
             modifier = Modifier.fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -543,9 +552,9 @@ private fun PlayerSheet(
                         (1f - entrance.value) * 20.dp.toPx()
                     alpha = (1f - progress.value / .28f).coerceIn(0f, 1f) * entrance.value
                 },
-            shape = RoundedCornerShape(MINI_CORNER),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (compactSurface) .90f else 1f),
-            border = if (compactSurface) {
+            shape = miniShape,
+            color = if (useMiniGlass) Color.Transparent else miniColor.copy(alpha = if (compactSurface) .90f else 1f),
+            border = if (compactSurface && !useMiniGlass) {
                 androidx.compose.foundation.BorderStroke(
                     1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f),
                 )
@@ -555,6 +564,14 @@ private fun PlayerSheet(
         ) {
             Box(
                 Modifier.fillMaxSize()
+                    .then(
+                        if (useMiniGlass) Modifier.drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { miniShape },
+                            effects = { if (!reduceMotion) lens(8.dp.toPx(), 10.dp.toPx()) },
+                            onDrawSurface = { drawRect(miniColor.copy(alpha = .72f)) },
+                        ) else Modifier,
+                    )
                     .then(dragModifier)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
